@@ -1,5 +1,19 @@
 """Production CUDA-graph K-step window (M2, spec section 7; E0l ported).
 
+Persistent-graph rework (2026-12-30, spec pre-capture semantics): the
+graphs are captured ONCE per shape signature and replayed across
+windows.  E0q measured the earlier per-window re-capture at ~1.1 steps
+of extra work: at production scale (N=60k/R=48, ~68 ms/step, of which
+launch+python is only ~2%), per-window capture made the window a NET
+-9%; the capture must amortize.  Pointer stability for the captured
+graphs comes from fixed workspace buffers (x, v, nlist, ncnt); per
+window the caller state is D2D-copied in/out and the rebuilt neighbor
+list is H2D-copied into the fixed nlist buffer (grow-on-demand; a cap
+growth is the only recapture trigger).  The graph body is
+K-INDEPENDENT (body = one step; K = replay count), so one graph pair
+serves every K: the adaptive-K rollback policy needs no recapture,
+superseding the spec's three-graph {25, 12, 6} pre-capture.
+
 Structure (E0l two-graph discipline, production kernels):
 
     per step, SERIAL (not capturable by design):
@@ -10,7 +24,8 @@ Structure (E0l two-graph discipline, production kernels):
                           STABLE G/pot buffers so the graph's interp
                           reads fixed pointers (the cufft-exec full-graph
                           node stays the registered production item)
-    per step, GRAPH g2 (captured once per window, replayed K):
+    per step, GRAPH g2 (captured once, replayed every step of every
+                        window with the same shapes):
         interp_gather -> direct_q (Q24.40, device sticky) -> sticky
         accumulate -> combine (rint/quant/int64-add) -> dequant ->
         BAOAB streaming (half_kick / [RATTLE] / half_kick / drift_orn
@@ -18,22 +33,31 @@ Structure (E0l two-graph discipline, production kernels):
 
 Device-side step counter (spec section 7): the drift RNG keys on the
 absolute step; inside the graph the counter is incremented by step_inc
-(never cudaGraphExecKernelNodeSetParams).  The serial path writes the
-same persistent device buffer (drift_orn wrapper), so serial and graph
-share ONE kernel binary.
+(never cudaGraphExecKernelNodeSetParams).  The counter PERSISTS across
+windows (run() resets it to step0 only -- the same buffer the serial
+path writes, so serial and graph share ONE kernel binary and the RNG
+stream is identical).
 
 Window-boundary host semantics (identical to gpu/step.md_window):
   - sticky (Q24.40 overflow) accumulates across the window's steps and
     is read once at the boundary (spec: "checked at graph/window
     boundaries"); the serial path checks per step -- for the ==0 gate
     they are equivalent.
-  - C1 flag (rule a: heavy-atom displacement vs window start,
-    D_THRESH = 0.14 nm) computed on host from the end-of-window state.
+  - C1 flag (rule a: heavy-atom (mass > 3.5, rigid-water H excluded)
+    displacement from the window start vs D_THRESH = 0.14 nm) computed
+    on host from the end-of-window state; K=50 remains the deliberate
+    over-budget point.
 
 `first` composition: the BAOAB streaming decomposition needs
 first=(absolute step == 0); a window at step0 == 0 replays gA (first
 composition) once then gB (not-first) K-1 times; later windows replay
-gB only.  Two graphs per window capture.
+gB only.  Both graphs are captured once per (n, R) shape signature.
+
+Caveat (pointer-stability contract): the graphs embed pointers to the
+workspace buffers, the ctx device constants and the RawModule kernels.
+The ctx and this GraphWindow must outlive all run() calls, and ctx
+geometry (n, R, ng, rc, ...) must not change between calls -- the
+workspace/graph caches key on (n, R) only.
 
 Bitwise gate: tests/test_graph_window.py -- graph vs serial md_window,
 K in {1, 5, 25, 50}, same binary.
@@ -71,11 +95,18 @@ def _cast_f64_i64():
 
 
 class GraphWindow:
-    """One K-step window runner: capture per window, replay per step."""
+    """K-step window runner: capture once per shape signature, replay.
+
+    Persistent CUDA graphs (2026-12-30 rework, E0q justification):
+    self._graphs[(n, R)] = (gA, gB) survive across run() calls; the
+    only recapture triggers are an nlist capacity growth (pointer +
+    stride change) -- and shape changes, which rebuild the workspace.
+    """
 
     def __init__(self, ctx):
         self.ctx = ctx
         self._ws: dict = {}
+        self._graphs: dict = {}
 
     def _workspace(self, n, R):
         import cupy as cp
@@ -96,8 +127,16 @@ class GraphWindow:
             "t_i": cp.empty(n * R * 3, dtype=cp.int64),
             "f64": cp.empty(n * R * 3),                       # f64
             "d_step": cp.zeros(1, dtype=cp.uint64),
+            # fixed state buffers the captured graphs operate on
+            "wx": cp.empty(n * R * 3),
+            "wv": cp.empty(n * R * 3),
+            # fixed neighbor-list buffer (grow-on-demand, recapture)
+            "wnlist": cp.empty((n, 64), dtype=cp.int32),
+            "wncnt": cp.empty(n, dtype=cp.int32),
+            "nlist_cap": 64,
         }
         self._ws = w
+        self._graphs.clear()   # shape change: old graphs are stale
         return w
 
     # ---- serial front: spread + FFT chain into stable buffers ----
@@ -159,11 +198,42 @@ class GraphWindow:
         # of a window at step0 reads step0, matching the serial loop)
         _step_inc()((1,), (1,), (ws["d_step"],))
 
+    def _capture(self, x3, d, ws, n, R):
+        """Capture the (gA, gB) graph pair once; state is restored."""
+        import cupy as cp
+        wx, wv = ws["wx"], ws["wv"]
+        x_save, v_save = wx.copy(), wv.copy()
+        d_nlist, d_ncnt = ws["wnlist"], ws["wncnt"]
+        # warmup (JIT + allocator + pool) -- executes once
+        self._front(x3, d, ws, R)
+        self._body(wx, wv, x3, d, d_nlist, d_ncnt, ws, n, R, True)
+        cp.cuda.Stream.null.synchronize()
+        cp.copyto(wx, x_save)
+        cp.copyto(wv, v_save)
+        ws["sticky_win"].fill(0)
+        s = cp.cuda.Stream()
+        with s:
+            s.synchronize()
+            s.begin_capture()
+            self._body(wx, wv, x3, d, d_nlist, d_ncnt, ws, n, R, True)
+            g_a = s.end_capture()
+            s.begin_capture()
+            self._body(wx, wv, x3, d, d_nlist, d_ncnt, ws, n, R, False)
+            g_b = s.end_capture()
+        s.synchronize()
+        # defensive restore (CUDA capture records without executing,
+        # but restore regardless -- cheap and makes the invariant
+        # local): counters/sticky are reset by run() anyway
+        cp.copyto(wx, x_save)
+        cp.copyto(wv, v_save)
+        return g_a, g_b
+
     def run(self, x, v, pairs, step0, k_steps):
         """Run ONE K-step window in place; returns (c1_flags, sticky).
 
         x, v: flat device f64 (n*R*3,).  Same call contract as
-        gpu/step.md_window.
+        gpu/step.md_window (x, v are mutated to the end-of-window
+        state -- via the fixed buffers, D2D-copied back).
         """
         import cupy as cp
         ctx = self.ctx
@@ -172,58 +242,57 @@ class GraphWindow:
         ctx.r_rep = R
         ws = self._workspace(n, R)
         d = ctx.dev_consts()
+
+        # host mirror for the list build + C1 reference (caller state)
         xh = cp.asnumpy(x).reshape(n, R, 3)
         x_win0 = xh.copy()
         nlist, ncnt = ctx.lists(xh, pairs)
-        d_nlist = cp.asarray(nlist)
-        d_ncnt = cp.asarray(ncnt)
-        x3 = x.reshape(n, R, 3)
+        maxnb = nlist.shape[1]
+        if maxnb > ws["nlist_cap"]:
+            # capacity growth: pointers + strides change -> recapture
+            ws["wnlist"] = cp.empty((n, maxnb), dtype=cp.int32)
+            ws["nlist_cap"] = maxnb
+            self._graphs.pop((n, R), None)
+        wl = ws["wnlist"][:, :maxnb]
+        cp.copyto(wl, cp.asarray(nlist))
+        cp.copyto(ws["wncnt"], cp.asarray(ncnt))
+
+        # fixed state buffers: the captured graphs operate on these
+        wx, wv = ws["wx"], ws["wv"]
+        cp.copyto(wx, x)
+        cp.copyto(wv, v)
+        x3 = wx.reshape(n, R, 3)
+
         first = (step0 == 0)
+        ws["d_step"].fill(int(step0))
+        ws["sticky_win"].fill(0)
 
-        # warmup (JIT + pool warm) on a scratch copy of the state
-        x_start, v_start = x.copy(), v.copy()
-        self._front(x3, d, ws, R)
-        self._body(x, v, x3, d, d_nlist, d_ncnt, ws, n, R, first)
-        cp.cuda.Stream.null.synchronize()
-        cp.copyto(x, x_start)
-        cp.copyto(v, v_start)
-
-        def _reset():
+        pair = self._graphs.get((n, R))
+        if pair is None:
+            pair = self._capture(x3, d, ws, n, R)
+            self._graphs[(n, R)] = pair
             ws["d_step"].fill(int(step0))
             ws["sticky_win"].fill(0)
-
-        _reset()
-        # capture gA (first composition) and gB (not-first) per window
-        s = cp.cuda.Stream()
-        with s:
-            s.synchronize()
-            s.begin_capture()
-            self._body(x, v, x3, d, d_nlist, d_ncnt, ws, n, R, True)
-            g_a = s.end_capture()
-            s.begin_capture()
-            self._body(x, v, x3, d, d_nlist, d_ncnt, ws, n, R, False)
-            g_b = s.end_capture()
-        s.synchronize()
-        # capture executed both bodies once -> restore window state
-        cp.copyto(x, x_start)
-        cp.copyto(v, v_start)
-        _reset()
+        ga, gb = pair
 
         # replay: K steps of [serial front + graph body]
         n_first = 1 if first else 0
         for _ in range(k_steps):
             self._front(x3, d, ws, R)
             if n_first > 0:
-                g_a.launch()
+                ga.launch()
                 n_first -= 1
             else:
-                g_b.launch()
+                gb.launch()
         cp.cuda.Stream.null.synchronize()
 
         # window boundary (host): sticky + C1 flag, md_window semantics
         sticky = int(ws["sticky_win"].get()[0])
+        # deliver the end-of-window state to the caller's buffers
+        cp.copyto(x, wx)
+        cp.copyto(v, wv)
         flags = 0
-        x_end = cp.asnumpy(x).reshape(n, R, 3)
+        x_end = cp.asnumpy(wx).reshape(n, R, 3)
         if (ctx.mass > 3.5).any():
             disp = np.abs(x_end - x_win0)
             worst = float(disp[ctx.mass > 3.5].max())

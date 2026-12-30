@@ -1,0 +1,58 @@
+{
+  "allowed_prefixes": null,
+  "n_files": 10,
+  "files": [
+    {
+      "path": "BRIEF.md",
+      "sha256": "afaa6421ea6171a828e8c0423c5c3d3cbcb98717bd50d6950e4ecbefed80efe7",
+      "bytes": 1261
+    },
+    {
+      "path": "alive.md",
+      "sha256": "c5174cf1a3f68ac89056e70896c0403db183778f09f7c941320812b2aab870c2",
+      "bytes": 201
+    },
+    {
+      "path": "diff.txt",
+      "sha256": "92c4b6430830e91e15b8248421ab54e8dcad7b166961e9475b1838f3b7ac8cbc",
+      "bytes": 42
+    },
+    {
+      "path": "results.json",
+      "sha256": "22e25653e906cc022ea9d68169bfe22ec8b59e07d56f151fdb082217a96bad81",
+      "bytes": 1320
+    },
+    {
+      "path": "spec.md",
+      "sha256": "d137e472b3b45aac56dd515705a00a0f87c9ece61a5f441e19e081ba5f5732e7",
+      "bytes": 1456
+    },
+    {
+      "path": "src/__pycache__/kernels.cpython-312.pyc",
+      "sha256": "5e32f67c8c9389e9add2edb02095ec5ec23287be22fc1b4182ef2bf37d7cf22f",
+      "bytes": 2134
+    },
+    {
+      "path": "src/kernels.py",
+      "sha256": "d6f03c299ada142f7a76aaabbb2a1b1787eae7c1e1d8d1f582b33c09feec4cbe",
+      "bytes": 1474
+    },
+    {
+      "path": "tests/blackbox/test_blackbox_spec.py",
+      "sha256": "7cdff902839b500033c729db5a22a0fbe76d9b2b3f62f17018e94f55e944c37b",
+      "bytes": 860
+    },
+    {
+      "path": "tests/test_baseline.py",
+      "sha256": "98cfed1d691079ee317458125a803b4177e41f7fab603cb333fee5019e284c4c",
+      "bytes": 1698
+    },
+    {
+      "path": "tests/whitebox/test_kill_m005.py",
+      "sha256": "8bf8f4ad3b6e023a6860afcced44d3dd6f81acef92cfcb96b13ebe4ee4343fae",
+      "bytes": 650
+    }
+  ],
+  "purity": true,
+  "route_required": "config.routes.whitebox"
+}

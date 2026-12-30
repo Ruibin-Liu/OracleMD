@@ -1,17 +1,17 @@
 {
-  "round": 1,
+  "round": 2,
   "routes": {
     "blue": {
-      "provider": "",
-      "model": ""
+      "provider": "zai",
+      "model": "glm-5.3"
     },
     "whitebox": {
-      "provider": "",
-      "model": ""
+      "provider": "deepseek",
+      "model": "deepseek-v4-pro"
     },
     "blackbox": {
-      "provider": "",
-      "model": ""
+      "provider": "zai",
+      "model": "glm-5-turbo"
     }
   },
   "domains": [

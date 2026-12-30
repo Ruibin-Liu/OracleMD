@@ -1,0 +1,57 @@
+{
+  "round": 2,
+  "independence": 1.0,
+  "W": [
+    "m001",
+    "m002",
+    "m004",
+    "m005",
+    "m006",
+    "m007"
+  ],
+  "B": [
+    "m001",
+    "m002",
+    "m004",
+    "m005",
+    "m006",
+    "m007"
+  ],
+  "domains": [
+    {
+      "domain": "shake_settle",
+      "state": "\u5df2\u8986\u76d6",
+      "note": "1/1 \u79cd\u5b50",
+      "seeded": 1,
+      "killed": 1
+    },
+    {
+      "domain": "virial_pressure",
+      "state": "\u5df2\u8986\u76d6",
+      "note": "1/1 \u79cd\u5b50",
+      "seeded": 1,
+      "killed": 1
+    },
+    {
+      "domain": "pme_exclusions",
+      "state": "\u5df2\u8986\u76d6",
+      "note": "1/1 \u79cd\u5b50",
+      "seeded": 1,
+      "killed": 1
+    },
+    {
+      "domain": "net_charge",
+      "state": "\u672a\u8986\u76d6\u65e0oracle",
+      "note": "gap: gap-001",
+      "seeded": 2,
+      "killed": 2
+    },
+    {
+      "domain": "conditional_approximations",
+      "state": "\u672a\u8986\u76d6\u65e0oracle",
+      "note": "gap: gap-002",
+      "seeded": 0,
+      "killed": 0
+    }
+  ]
+}

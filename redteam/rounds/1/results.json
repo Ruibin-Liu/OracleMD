@@ -1,0 +1,105 @@
+{
+  "round": 1,
+  "include": [
+    "baseline",
+    "blackbox",
+    "whitebox"
+  ],
+  "baseline_clean": true,
+  "invalid_tests": [],
+  "baseline_failures": {
+    "test_baseline.py": [],
+    "blackbox/test_blackbox_spec.py": [],
+    "whitebox/test_kill_m005.py": []
+  },
+  "kill_matrix": {
+    "m001": {
+      "test_baseline.py": true,
+      "blackbox/test_blackbox_spec.py": false,
+      "whitebox/test_kill_m005.py": false
+    },
+    "m002": {
+      "test_baseline.py": true,
+      "blackbox/test_blackbox_spec.py": true,
+      "whitebox/test_kill_m005.py": false
+    },
+    "m003": {
+      "test_baseline.py": true,
+      "blackbox/test_blackbox_spec.py": false,
+      "whitebox/test_kill_m005.py": false
+    },
+    "m004": {
+      "test_baseline.py": false,
+      "blackbox/test_blackbox_spec.py": true,
+      "whitebox/test_kill_m005.py": true
+    },
+    "m005": {
+      "test_baseline.py": true,
+      "blackbox/test_blackbox_spec.py": true,
+      "whitebox/test_kill_m005.py": true
+    },
+    "m006": {
+      "test_baseline.py": true,
+      "blackbox/test_blackbox_spec.py": false,
+      "whitebox/test_kill_m005.py": false
+    },
+    "m007": {
+      "test_baseline.py": true,
+      "blackbox/test_blackbox_spec.py": false,
+      "whitebox/test_kill_m005.py": false
+    }
+  },
+  "killed_by": {
+    "m001": [
+      "test_baseline.py"
+    ],
+    "m002": [
+      "test_baseline.py",
+      "blackbox/test_blackbox_spec.py"
+    ],
+    "m003": [
+      "test_baseline.py"
+    ],
+    "m004": [
+      "blackbox/test_blackbox_spec.py",
+      "whitebox/test_kill_m005.py"
+    ],
+    "m005": [
+      "test_baseline.py",
+      "blackbox/test_blackbox_spec.py",
+      "whitebox/test_kill_m005.py"
+    ],
+    "m006": [
+      "test_baseline.py"
+    ],
+    "m007": [
+      "test_baseline.py"
+    ]
+  },
+  "per_domain": {
+    "shake_settle": {
+      "seeded": 1,
+      "killed": 1
+    },
+    "virial_pressure": {
+      "seeded": 1,
+      "killed": 1
+    },
+    "pme_exclusions": {
+      "seeded": 1,
+      "killed": 1
+    },
+    "net_charge": {
+      "seeded": 2,
+      "killed": 2
+    }
+  },
+  "summary": {
+    "total": 7,
+    "seeded_total": 5,
+    "seeded_killed": 5,
+    "seeded_alive": 0,
+    "capture_rate_seeded": 1.0
+  },
+  "alive_seeded": []
+}

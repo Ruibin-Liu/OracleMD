@@ -1,0 +1,9 @@
+{
+  "id": "m004",
+  "file": "kernels.py",
+  "domain": "net_charge",
+  "seeded": true,
+  "desc": "L \u6307\u6570\u4ece 2 \u6539\u4e3a 3(\u7acb\u65b9/\u9521\u7b94\u7ea6\u5b9a\u9519\u5957\u4e3a\u53e6\u4e00\u7ea6\u5b9a\u7684\u5f62\u5f0f)",
+  "before_sha": "d6f03c299ada",
+  "after_sha": "f86b4b5880c1"
+}

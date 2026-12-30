@@ -1,0 +1,64 @@
+{
+  "allowed_prefixes": [
+    "spec.md",
+    "interfaces.md",
+    "BRIEF.md",
+    "minefield/",
+    "round_info.json"
+  ],
+  "n_files": 10,
+  "files": [
+    {
+      "path": "BRIEF.md",
+      "sha256": "5e40791a8b223b7705b932372bd02ab3269d9cdfa658b7c94308076a8ae25af6",
+      "bytes": 1465
+    },
+    {
+      "path": "interfaces.md",
+      "sha256": "797ac9d35289650a17a96d88b5c7113388b17c8a1eb26308f113d63d5c4dfde9",
+      "bytes": 674
+    },
+    {
+      "path": "minefield/001_shake_settle.md",
+      "sha256": "3da72c48ca112846d8d45bf3bcdc626d0b2a92d8c3c939df423beaa27b94ea9a",
+      "bytes": 1161
+    },
+    {
+      "path": "minefield/002_virial_pressure.md",
+      "sha256": "234b06459f83d1a2bca6690cc0e509799586a11331bb94d2e05c999a348b493f",
+      "bytes": 985
+    },
+    {
+      "path": "minefield/003_pme_exclusions.md",
+      "sha256": "e8386c17cd66f348193d9f4fff146e4693a80d887cb78ebc7d1de1f8689be6ef",
+      "bytes": 1063
+    },
+    {
+      "path": "minefield/004_net_charge.md",
+      "sha256": "84b82f7800c12e535b7c0bc20b1f6d17155f991374d0d7adf8ddfac2a769d590",
+      "bytes": 1431
+    },
+    {
+      "path": "minefield/005_conditional_approximations.md",
+      "sha256": "24bfba8b311862af310eee41668bd731e4857e6719297b18f6a389d16c668463",
+      "bytes": 914
+    },
+    {
+      "path": "minefield/README.md",
+      "sha256": "36f36675ce5a64d56287944c2b1a085e96a84421c49bec8ba29fc99d307ddcb6",
+      "bytes": 692
+    },
+    {
+      "path": "round_info.json",
+      "sha256": "d9ba37ced6e4c7ebd9b3b619aca57c9032163fb1f3c224b0613edd24a5807b0d",
+      "bytes": 60
+    },
+    {
+      "path": "spec.md",
+      "sha256": "d137e472b3b45aac56dd515705a00a0f87c9ece61a5f441e19e081ba5f5732e7",
+      "bytes": 1456
+    }
+  ],
+  "purity": true,
+  "route_required": "config.routes.blackbox"
+}

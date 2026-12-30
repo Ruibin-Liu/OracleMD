@@ -40,3 +40,9 @@ python3 scripts/verify.py     # E1–E6
   manifest 契约(`id/domain/seeded/desc`)保持不变,下游无需改。
 - 雷区库条目的公式为 DEMO 桩值;接入真实代码时替换为带出处的公式,
   **适用条件字段必须保留**——那是雷区库最值钱的部分。
+- **路由审计(2026-08-26,bg_delegate route-pin watchdog 实测)**:
+  zai 服务端会把 `glm-5.2`/`glm-5` 静默改写为 `glm-5.3`(响应 model 字段),
+  pin 这两个 id 会被 watchdog 以 `route_mismatch` 击杀——这是保护,不是故障;
+  忠实可 pin 的 zai id:`glm-5.3`(蓝)、`glm-5-turbo`、`glm-4.7`、`glm-4.6`
+  (`glm-4.7-flash` 忠实性未确认,实测遇 1305 过载)。选黑盒路由避开被改写 id;
+  `MOONSHOT_API_KEY` 失效(401),轮换后 kimi 系可重新作为黑盒候选(家族独立性最好)。

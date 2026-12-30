@@ -1,0 +1,185 @@
+<!doctype html><html lang=zh><head><meta charset=utf-8><meta http-equiv=refresh content=30>
+<title>OracleMD 双红队监控</title><style>
+    :root{color-scheme:dark}
+    *{box-sizing:border-box}
+    body{font:14px/1.55 -apple-system,'Noto Sans SC',sans-serif;margin:0;padding:24px;
+         background:#0d1117;color:#e6edf3}
+    h1{font-size:20px;margin:0 0 4px} h2{font-size:15px;margin:28px 0 10px;color:#9ecbff}
+    .sub{color:#8b949e;font-size:12px}
+    .cards{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}
+    .card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px 16px;min-width:150px}
+    .card .k{color:#8b949e;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+    .card .v{font-size:20px;font-weight:600;margin-top:2px}
+    .pill{display:inline-block;padding:1px 10px;border-radius:99px;font-size:12px;border:1px solid}
+    .ok{color:#3fb950;border-color:#238636;background:#0f2417}
+    .bad{color:#f85149;border-color:#da3633;background:#2d1113}
+    .warn{color:#d29922;border-color:#9e6a03;background:#2b230d}
+    table{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px}
+    th,td{border:1px solid #30363d;padding:4px 10px;text-align:left;vertical-align:top}
+    th{background:#161b22;color:#8b949e;font-weight:600;white-space:nowrap}
+    .kill{font-family:ui-monospace,monospace;text-align:center;min-width:34px}
+    .k1{background:#1f2f1b;color:#7ee787}.k0{background:#2d1113;color:#6e7681}
+    .src-b{color:#79c0ff}.src-k{color:#d2a8ff}.src-w{color:#ffa657}
+    .bar{height:8px;border-radius:4px;background:#1f6feb;min-width:2px}
+    .note{border-left:3px solid #d29922;padding:6px 12px;margin:6px 0;background:#161b22;border-radius:0 6px 6px 0}
+    code{background:#21262d;border-radius:4px;padding:0 5px;font-size:12px}
+    </style></head><body>
+<h1>OracleMD 双红队监控 <span class='pill ok'>空闲</span></h1>
+<div class='sub'>生成于 2026-09-11 11:15:03 · 每 60s 重生成 · 页面 30s 自刷新 · round 2</div>
+<div class=cards>
+<div class=card><div class=k>当前轮次</div><div class=v>R2</div></div>
+<div class=card><div class=k>种子捕获率 (R2)</div><div class=v>1.0</div><div class=sub>5/5 种子</div></div>
+<div class=card><div class=k>独立发现率 (R2)</div><div class='v' style='color:#f85149'>1.0</div><div class=sub>|W∩B|/|W∪B|,阈值 0.7</div></div>
+<div class=card><div class=k>verify E1–E6</div><div class=v>✓ ALL PASS</div><div class=sub>10 checks</div></div>
+<div class=card><div class=k>黑盒轮 cadence</div><div class=v>7d</div><div class=sub>上次 2026-08-26 → 下次 ~2026-09-02</div></div>
+</div>
+<h2>verify 约束(E1–E6)</h2><table><tr><th>检查</th><th>状态</th></tr>
+<tr><td>E1a 白盒≠黑盒模型</td><td><span class='pill ok'>PASS</span></td></tr>
+<tr><td>E1b 至少一个红队≠蓝队</td><td><span class='pill ok'>PASS</span></td></tr>
+<tr><td>E2 1/packs/blackbox 纯度</td><td><span class='pill ok'>PASS</span></td></tr>
+<tr><td>E2 2/packs/blackbox 纯度</td><td><span class='pill ok'>PASS</span></td></tr>
+<tr><td>E4 1/blackbox 仅 tests/*.py + gaps/*.md</td><td><span class='pill ok'>PASS</span></td></tr>
+<tr><td>E4 2/blackbox 仅 tests/*.py + gaps/*.md</td><td><span class='pill ok'>PASS</span></td></tr>
+<tr><td>E5 黑盒测试在干净实现上通过</td><td><span class='pill ok'>PASS</span></td></tr>
+<tr><td>E5 黑盒测试在干净实现上通过</td><td><span class='pill ok'>PASS</span></td></tr>
+<tr><td>E6 1 种子完整性</td><td><span class='pill ok'>PASS</span></td></tr>
+<tr><td>E6 2 种子完整性</td><td><span class='pill ok'>PASS</span></td></tr>
+</table>
+<h2>路由(E1)</h2><table><tr><th>角色</th><th>provider</th><th>model</th></tr>
+<tr><td>蓝队/harness</td><td><code>zai</code></td><td><code>glm-5.3</code></td></tr>
+<tr><td>白盒红队</td><td><code>deepseek</code></td><td><code>deepseek-v4-pro</code></td></tr>
+<tr><td>黑盒红队</td><td><code>zai</code></td><td><code>glm-5-turbo</code></td></tr>
+</table>
+<h2>Round 2 · 2026-08-26 · <span class='pill ok'>已决策</span> · <span class='pill warn'>E5 反馈待下轮</span></h2>
+<div class=sub>变异体 7(5 种子)· 黑盒产物 4 测试 / gaps: gap-002, gap-001
+</div>
+<table><tr><th>物理域</th><th>状态</th><th>种子</th><th>说明</th></tr>
+<tr><td><code>shake_settle</code></td><td><span class='pill ok'>已覆盖</span></td><td>1/1</td><td class=sub>1/1 种子</td></tr>
+<tr><td><code>virial_pressure</code></td><td><span class='pill ok'>已覆盖</span></td><td>1/1</td><td class=sub>1/1 种子</td></tr>
+<tr><td><code>pme_exclusions</code></td><td><span class='pill ok'>已覆盖</span></td><td>1/1</td><td class=sub>1/1 种子</td></tr>
+<tr><td><code>net_charge</code></td><td><span class='pill bad'>未覆盖无oracle</span></td><td>2/2</td><td class=sub>gap: gap-001</td></tr>
+<tr><td><code>conditional_approximations</code></td><td><span class='pill bad'>未覆盖无oracle</span></td><td>0/0</td><td class=sub>gap: gap-002</td></tr>
+</table>
+<details><summary>击杀矩阵(7 × 6)<span class=sub> ✕=击杀 · 列色: <span class=src-b>蓝</span>/<span class=src-k>黑</span>/<span class=src-w>白</span></span></summary><table><tr><th>mutant</th>
+<th class='kill src-k' title='blackbox/test_blackbox_spec.py'>blackbox_spec</th>
+<th class='kill src-k' title='blackbox/test_shake_dof.py'>shake_dof</th>
+<th class='kill src-k' title='blackbox/test_virial_pressure.py'>virial_pressure</th>
+<th class='kill src-b' title='test_baseline.py'>baseline</th>
+<th class='kill src-w' title='whitebox/test_kill_m005.py'>kill_m005</th>
+<th class='kill src-w' title='whitebox/test_watchdog_r1.py'>watchdog_r1</th>
+<th>死于</th></tr>
+<tr><td><code>m001 🌱</code> <span class=sub>shake_settle</span></td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td>3</td></tr>
+<tr><td><code>m002 🌱</code> <span class=sub>virial_pressure</span></td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td>4</td></tr>
+<tr><td><code>m003 🌱</code> <span class=sub>pme_exclusions</span></td>
+<td class='kill k0'>·</td>
+<td class='kill k0'>·</td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td class='kill k0'>·</td>
+<td>1</td></tr>
+<tr><td><code>m004 🌱</code> <span class=sub>net_charge</span></td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td class='kill k0'>·</td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td class='kill k1'>✕</td>
+<td>3</td></tr>
+<tr><td><code>m005 🌱</code> <span class=sub>net_charge</span></td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td class='kill k1'>✕</td>
+<td class='kill k1'>✕</td>
+<td>4</td></tr>
+<tr><td><code>m006</code> <span class=sub>generic</span></td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td>3</td></tr>
+<tr><td><code>m007</code> <span class=sub>generic</span></td>
+<td class='kill k0'>·</td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td>3</td></tr>
+</table></details>
+<h2>Round 1 · 2026-08-25 · <span class='pill ok'>已决策</span></h2>
+<div class=sub>变异体 7(5 种子)· 黑盒产物 0 测试 / gaps: gap-001
+</div>
+<table><tr><th>物理域</th><th>状态</th><th>种子</th><th>说明</th></tr>
+<tr><td><code>shake_settle</code></td><td><span class='pill ok'>已覆盖</span></td><td>1/1</td><td class=sub>1/1 种子</td></tr>
+<tr><td><code>virial_pressure</code></td><td><span class='pill ok'>已覆盖</span></td><td>1/1</td><td class=sub>1/1 种子</td></tr>
+<tr><td><code>pme_exclusions</code></td><td><span class='pill ok'>已覆盖</span></td><td>1/1</td><td class=sub>1/1 种子</td></tr>
+<tr><td><code>net_charge</code></td><td><span class='pill ok'>已覆盖</span></td><td>2/2</td><td class=sub>2/2 种子</td></tr>
+<tr><td><code>conditional_approximations</code></td><td><span class='pill bad'>未覆盖无oracle</span></td><td>0/0</td><td class=sub>gap: gap-001</td></tr>
+</table>
+<details><summary>击杀矩阵(7 × 3)<span class=sub> ✕=击杀 · 列色: <span class=src-b>蓝</span>/<span class=src-k>黑</span>/<span class=src-w>白</span></span></summary><table><tr><th>mutant</th>
+<th class='kill src-k' title='blackbox/test_blackbox_spec.py'>blackbox_spec</th>
+<th class='kill src-b' title='test_baseline.py'>baseline</th>
+<th class='kill src-w' title='whitebox/test_kill_m005.py'>kill_m005</th>
+<th>死于</th></tr>
+<tr><td><code>m001 🌱</code> <span class=sub>shake_settle</span></td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td>1</td></tr>
+<tr><td><code>m002 🌱</code> <span class=sub>virial_pressure</span></td>
+<td class='kill k1'>✕</td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td>2</td></tr>
+<tr><td><code>m003 🌱</code> <span class=sub>pme_exclusions</span></td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td>1</td></tr>
+<tr><td><code>m004 🌱</code> <span class=sub>net_charge</span></td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td>2</td></tr>
+<tr><td><code>m005 🌱</code> <span class=sub>net_charge</span></td>
+<td class='kill k1'>✕</td>
+<td class='kill k1'>✕</td>
+<td class='kill k1'>✕</td>
+<td>3</td></tr>
+<tr><td><code>m006</code> <span class=sub>generic</span></td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td>1</td></tr>
+<tr><td><code>m007</code> <span class=sub>generic</span></td>
+<td class='kill k0'>·</td>
+<td class='kill k1'>✕</td>
+<td class='kill k0'>·</td>
+<td>1</td></tr>
+</table></details>
+<h2>独立发现率趋势</h2>
+<div style='display:flex;align-items:center;gap:8px;margin:4px 0'><code>R1</code><div class='bar' style='width:173px;background:#1f6feb'></div><span style='color:#e6edf3'>0.667</span><span class=sub>健康</span></div>
+<div style='display:flex;align-items:center;gap:8px;margin:4px 0'><code>R2</code><div class='bar' style='width:260px;background:#f85149'></div><span style='color:#f85149'>1.0</span><span class=sub>超阈值,建议换模型</span></div>
+<h2>悬挂事项(harness 维护)</h2>
+<div class=note><b>2026-08-26</b> <code>blue-debt</code> — 蓝队欠账:src/kernels.py 的 K_COULOMB 是 SI 裸数,与 r2 决策①的带单位 oracle 冲突,下次蓝队提交必须改为带单位实现</div>
+<div class=note><b>2026-08-26</b> <code>route</code> — r2 独立发现率 1.0(&gt;0.7):下轮黑盒建议换模型;moonshot key 轮换后 kimi 系优先(见 README 路由审计)</div>
+</body></html>

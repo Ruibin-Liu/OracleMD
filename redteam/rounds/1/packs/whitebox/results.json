@@ -1,0 +1,83 @@
+{
+  "round": 1,
+  "include": [
+    "baseline"
+  ],
+  "baseline_clean": true,
+  "invalid_tests": [],
+  "baseline_failures": {
+    "test_baseline.py": []
+  },
+  "kill_matrix": {
+    "m001": {
+      "test_baseline.py": true
+    },
+    "m002": {
+      "test_baseline.py": true
+    },
+    "m003": {
+      "test_baseline.py": true
+    },
+    "m004": {
+      "test_baseline.py": false
+    },
+    "m005": {
+      "test_baseline.py": true
+    },
+    "m006": {
+      "test_baseline.py": true
+    },
+    "m007": {
+      "test_baseline.py": true
+    }
+  },
+  "killed_by": {
+    "m001": [
+      "test_baseline.py"
+    ],
+    "m002": [
+      "test_baseline.py"
+    ],
+    "m003": [
+      "test_baseline.py"
+    ],
+    "m004": [],
+    "m005": [
+      "test_baseline.py"
+    ],
+    "m006": [
+      "test_baseline.py"
+    ],
+    "m007": [
+      "test_baseline.py"
+    ]
+  },
+  "per_domain": {
+    "shake_settle": {
+      "seeded": 1,
+      "killed": 1
+    },
+    "virial_pressure": {
+      "seeded": 1,
+      "killed": 1
+    },
+    "pme_exclusions": {
+      "seeded": 1,
+      "killed": 1
+    },
+    "net_charge": {
+      "seeded": 2,
+      "killed": 1
+    }
+  },
+  "summary": {
+    "total": 7,
+    "seeded_total": 5,
+    "seeded_killed": 4,
+    "seeded_alive": 1,
+    "capture_rate_seeded": 0.8
+  },
+  "alive_seeded": [
+    "m004"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "id": "m007",
+  "file": "kernels.py",
+  "domain": "generic",
+  "seeded": false,
+  "desc": "generic: virial sign flip (K - W -> K + W)",
+  "before_sha": "d6f03c299ada",
+  "after_sha": "6190fff3bf0e"
+}

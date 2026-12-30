@@ -1,0 +1,9 @@
+{
+  "id": "m003",
+  "file": "kernels.py",
+  "domain": "pme_exclusions",
+  "seeded": true,
+  "desc": "\u81ea\u80fd\u9879\u7b26\u53f7\u7ffb\u8f6c(\u2212 \u2192 +)",
+  "before_sha": "cd02472d0e45",
+  "after_sha": "c700a35149a5"
+}

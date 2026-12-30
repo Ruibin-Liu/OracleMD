@@ -1,0 +1,9 @@
+{
+  "id": "m005",
+  "file": "kernels.py",
+  "domain": "net_charge",
+  "seeded": true,
+  "desc": "\u4e22\u7b26\u53f7(\u6709\u9650\u5c3a\u5bf8\u6821\u6b63\u5e94\u4e3a\u8d1f)",
+  "before_sha": "cd02472d0e45",
+  "after_sha": "44b21a39b7a8"
+}

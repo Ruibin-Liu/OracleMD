@@ -9,7 +9,12 @@ import math
 
 import kernels
 
-K_COULOMB = 1.0 / (4.0 * math.pi * 8.8541878128e-12)
+# 独立推导自 spec「单位约定(全局)」(r2 决策①): 净电荷条目钉死 q[e]/L[Å]/α[Å⁻¹]/ΔE[kcal/mol]
+# k = 1/(4πε₀) 换算到 [kcal·mol⁻¹·Å·e⁻²] = k_e[J·m·C⁻²]·e²·1e10[Å/m]·N_A[mol⁻¹]÷4184[J/kcal]
+_EPS0 = 8.8541878128e-12  # F/m, CODATA
+_E = 1.602176634e-19      # C, SI 精确定义值
+_NA = 6.02214076e23       # mol⁻¹, SI 精确定义值
+K_COULOMB = (1.0 / (4.0 * math.pi * _EPS0)) * _E * _E * 1e10 * _NA / 4184.0  # kcal·mol⁻¹·Å·e⁻²
 
 
 # kill: adv-a1 (shake_settle: 冗余约束被静默少计 — 雷区 001「约束矩阵秩≠声明约束数」)

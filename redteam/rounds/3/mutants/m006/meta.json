@@ -1,0 +1,9 @@
+{
+  "id": "m006",
+  "file": "kernels.py",
+  "domain": "generic",
+  "seeded": false,
+  "desc": "generic: off-by-one on rigid-body subtraction (-6 -> -7)",
+  "before_sha": "cd02472d0e45",
+  "after_sha": "162fb2ac3dba"
+}

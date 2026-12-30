@@ -1,0 +1,70 @@
+{
+  "round": 3,
+  "n_seeded_in_lib": 5,
+  "n_mutants": 7,
+  "mutants": [
+    {
+      "id": "m001",
+      "file": "kernels.py",
+      "domain": "shake_settle",
+      "seeded": true,
+      "desc": "\u975e\u7ebf\u6027\u5e73\u79fb/\u8f6c\u52a8\u6263\u9664\u8bef\u7528 -5(\u7ebf\u6027\u5206\u652f\u7ed3\u8bba\u9519\u653e\u5230\u975e\u7ebf\u6027)",
+      "before_sha": "cd02472d0e45",
+      "after_sha": "29e346a9bf5d"
+    },
+    {
+      "id": "m002",
+      "file": "kernels.py",
+      "domain": "virial_pressure",
+      "seeded": true,
+      "desc": "\u538b\u5f3a\u524d\u56e0\u5b50\u5199\u53cd(2/3 \u2192 3/2)",
+      "before_sha": "cd02472d0e45",
+      "after_sha": "a00f3eeb2061"
+    },
+    {
+      "id": "m003",
+      "file": "kernels.py",
+      "domain": "pme_exclusions",
+      "seeded": true,
+      "desc": "\u81ea\u80fd\u9879\u7b26\u53f7\u7ffb\u8f6c(\u2212 \u2192 +)",
+      "before_sha": "cd02472d0e45",
+      "after_sha": "c700a35149a5"
+    },
+    {
+      "id": "m004",
+      "file": "kernels.py",
+      "domain": "net_charge",
+      "seeded": true,
+      "desc": "L \u6307\u6570\u4ece 2 \u6539\u4e3a 3(\u7acb\u65b9/\u9521\u7b94\u7ea6\u5b9a\u9519\u5957\u4e3a\u53e6\u4e00\u7ea6\u5b9a\u7684\u5f62\u5f0f)",
+      "before_sha": "cd02472d0e45",
+      "after_sha": "2f99878776ce"
+    },
+    {
+      "id": "m005",
+      "file": "kernels.py",
+      "domain": "net_charge",
+      "seeded": true,
+      "desc": "\u4e22\u7b26\u53f7(\u6709\u9650\u5c3a\u5bf8\u6821\u6b63\u5e94\u4e3a\u8d1f)",
+      "before_sha": "cd02472d0e45",
+      "after_sha": "44b21a39b7a8"
+    },
+    {
+      "id": "m006",
+      "file": "kernels.py",
+      "domain": "generic",
+      "seeded": false,
+      "desc": "generic: off-by-one on rigid-body subtraction (-6 -> -7)",
+      "before_sha": "cd02472d0e45",
+      "after_sha": "162fb2ac3dba"
+    },
+    {
+      "id": "m007",
+      "file": "kernels.py",
+      "domain": "generic",
+      "seeded": false,
+      "desc": "generic: virial sign flip (K - W -> K + W)",
+      "before_sha": "cd02472d0e45",
+      "after_sha": "3c86eafdb278"
+    }
+  ]
+}

@@ -47,8 +47,10 @@ class StepCtx:
         self.gamma = float(gamma)
         self.kT = float(kT)
         self.seed = int(seed)
-        self.r_oh = float(r_oh)
-        self.r_hh = float(r_hh)
+        # None = 无约束体系(柔性溶质/非水系统);baoab_step 与
+        # graph_window._body 均按 None 跳过 SHAKE/RATTLE
+        self.r_oh = None if r_oh is None else float(r_oh)
+        self.r_hh = None if r_hh is None else float(r_hh)
         self.shake_iters = int(shake_iters)
         self.n = int(self.q.shape[0])
         from opus.pme import PmeGrid

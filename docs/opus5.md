@@ -510,7 +510,7 @@ IR + ∂U/∂λ 自动微分 + **A6** · 软核对齐 §4.6 冻结定义(A2 见�
 
 共享邻居列表(M7 位级)· CUDA Graph(K 捕获期参数)· tile/共享内存搜索 · **混合门验收**(§10.3)· M13/M14。
 
-> 2026-12-30 图落地注记: 两段式结构(gpu/graph_window.py)—— g2(interp→direct_q→combine→BAOAB+SHAKE+设备端步计数 step_inc)按窗口捕获重放, ∀K∈{1,5,25,50} 图 vs 串行 md_window 位级门绿(同一内核二进制, 柱 3 经设备计数器); spread 因 cell_sort 每步 host 同步(E 数据相关)+动态尺寸、FFT 因 cupy 每步分配, 均留串行 —— cufft exec 节点全图化仍为登记的生产工程项(E0l 注); M13/M14、Q-006 renewal 复测(d=0.14)开放。
+> 2026-12-30 图落地注记: 两段式结构(gpu/graph_window.py)—— g2(interp→direct_q→combine→BAOAB+SHAKE+设备端步计数 step_inc)按窗口捕获重放, ∀K∈{1,5,25,50} 图 vs 串行 md_window 位级门绿(同一内核二进制, 柱 3 经设备计数器); spread 因 cell_sort 每步 host 同步(E 数据相关)+动态尺寸、FFT 因 cupy 每步分配, 均留串行 —— cufft exec 节点全图化仍为登记的生产工程项(E0l 注); **M13/M14 已落地(tests/test_c1_window.py, 2026-12-30)**: 压低 skin(0.03)+相干漂移构造必触发场景, 回滚+缩短 K 重跑策略与逐步参考位级一致(柱 5 中立性实证), 关安全臂可检测发散(非空洞安全检查); Q-006 renewal 复测(d=0.14)开放。
 
 ### M3 — 采样层
 

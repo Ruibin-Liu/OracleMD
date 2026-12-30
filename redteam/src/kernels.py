@@ -8,7 +8,14 @@ from __future__ import annotations
 
 import math
 
-K_COULOMB = 1.0 / (4.0 * math.pi * 8.8541878128e-12)  # 1/(4 pi eps0), demo
+# spec「单位约定(全局)」(r2 决策①): net_charge 条目钉死 q_net[e]/box_L[Å]/alpha[Å⁻¹]/ΔE[kcal/mol]
+# k = 1/(4πε₀) 换算到 [kcal·mol⁻¹·Å·e⁻²]:
+#   k_e[J·m·C⁻²] × e²[C²] × 1e10[Å/m] × N_A[mol⁻¹] ÷ 4184[J/kcal] = 332.06371...
+# (旧值是 SI 裸数配 e/Å 输入 = 量纲错配, r2 决策①的蓝队修复)
+_EPS0 = 8.8541878128e-12  # F/m, CODATA
+_E = 1.602176634e-19      # C, SI 精确定义值
+_NA = 6.02214076e23       # mol⁻¹, SI 精确定义值
+K_COULOMB = (1.0 / (4.0 * math.pi * _EPS0)) * _E * _E * 1e10 * _NA / 4184.0  # kcal·mol⁻¹·Å·e⁻²
 
 
 def shake_dof(n_atoms: int, n_constraints: int) -> int:

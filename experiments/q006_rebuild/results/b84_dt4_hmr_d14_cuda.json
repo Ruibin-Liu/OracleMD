@@ -1,0 +1,18 @@
+{
+ "tag": "b84_dt4_hmr_d14_cuda",
+ "n_atoms": 58503,
+ "dt_fs": 4.0,
+ "hmr": true,
+ "n_hmr": 39002,
+ "meas_ps": 200.0,
+ "episode_ps": 5.0,
+ "equil_ps": 20.0,
+ "wall_min": 10.8781560699145,
+ "n_renew": 4217,
+ "n_flags": 3816,
+ "n_renew_heavy": 1887,
+ "n_flags_heavy": 587,
+ "d_primary": 0.14,
+ "platform": "CUDA",
+ "openmm": "8.1.2"
+}

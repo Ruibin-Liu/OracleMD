@@ -224,9 +224,9 @@ class GraphWindow:
         sticky = int(ws["sticky_win"].get()[0])
         flags = 0
         x_end = cp.asnumpy(x).reshape(n, R, 3)
-        if (ctx.mass >= 2.0).any():
+        if (ctx.mass > 3.5).any():
             disp = np.abs(x_end - x_win0)
-            worst = float(disp[ctx.mass >= 2.0].max())
+            worst = float(disp[ctx.mass > 3.5].max())
             if worst > D_THRESH:
                 flags += 1
         return flags, sticky

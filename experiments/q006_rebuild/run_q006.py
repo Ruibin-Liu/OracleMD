@@ -66,7 +66,8 @@ def hmr(sys_, factor=3.0):
     return n
 
 
-def run(tag, box, dt_fs, use_hmr, equil_ps, meas_ps, episode_ps=5.0, seed=7):
+def run(tag, box, dt_fs, use_hmr, equil_ps, meas_ps, episode_ps=5.0, seed=7,
+        d_primary=0.05, platform="CPU"):
     t0 = time.time()
     sys_, pos, grid = build_water(box)
     n_h = hmr(sys_) if use_hmr else 0
@@ -74,7 +75,7 @@ def run(tag, box, dt_fs, use_hmr, equil_ps, meas_ps, episode_ps=5.0, seed=7):
                                             dt_fs * u.femtosecond)
     integ.setRandomNumberSeed(seed)
     dt = dt_fs * 1e-3  # ps
-    plat = openmm.Platform.getPlatformByName("CPU")
+    plat = openmm.Platform.getPlatformByName(platform)
     ctx = openmm.Context(sys_, integ, plat)
     ctx.setPositions(pos * u.nanometer)
     # G3b 纪律:未弛豫初始构象 max|F| 超门 ⇒ 先最小化(spec §12 G3b)
@@ -115,7 +116,7 @@ def run(tag, box, dt_fs, use_hmr, equil_ps, meas_ps, episode_ps=5.0, seed=7):
     #  (a) 纯 renewal(越过 d_primary 立即重置)⇒ Q-006 重建间隔
     #  (b) 窗口模拟(每 100 fs 重置;窗口内越界 = flag)⇒ Q-006b/c 生产语义
     #  (c) MSD 滚动原点(独立,每 episode 重置)⇒ D 原位测定
-    d_primary = 0.05
+    # d_primary 由参数传入(默认 0.05; 裁决 a 复测用 0.14)
     masses = np.array([sys_.getParticleMass(i).value_in_unit(u.dalton)
                        for i in range(sys_.getNumParticles())])
     heavy = masses > 2.5  # HMR×3 后水 H = 3.02，仍 < 2.5? 否：HMR 后 H=3.02>2.5
@@ -128,7 +129,10 @@ def run(tag, box, dt_fs, use_hmr, equil_ps, meas_ps, episode_ps=5.0, seed=7):
     x_win = x0.copy()                          # (b)
     renew_iv = []                              # (a) intervals in steps
     renew_heavy_iv = []                       # (a') heavy-atom-only renewal
-    n_flags = 0                                # (b)
+    n_flags = 0                                # (b) all-atom window flags
+    x_win_h = x0.copy()                        # (b') ruling-a heavy window origin
+    mw_h = np.zeros(n_steps)                   # (b') heavy window max disp
+    n_flags_heavy = 0                          # (b') ruling-a window flags
     for s in range(n_steps):
         integ.step(1)
         x = ctx.getState(getPositions=True).getPositions(asNumpy=True) \
@@ -168,6 +172,18 @@ def run(tag, box, dt_fs, use_hmr, equil_ps, meas_ps, episode_ps=5.0, seed=7):
             n_flags += 1
         if w_crossed or at_boundary:
             x_win = x.copy()
+        # (b') ruling-a semantics: heavy-only monitor, independent window
+        #     origin (resync at boundary or heavy crossing) -- the
+        #     production C1 flag count (md_window monitors heavy only)
+        dwh = x - x_win_h
+        dwh -= np.round(dwh * inv_L) * L
+        mw_h[s] = (np.sqrt((dwh[heavy] * dwh[heavy]).sum(-1)).max()
+                   if heavy.any() else 0.0)
+        wh_crossed = mw_h[s] > d_primary
+        if wh_crossed:
+            n_flags_heavy += 1
+        if wh_crossed or at_boundary:
+            x_win_h = x.copy()
         if (s + 1) % ep_len == 0:
             x0 = x.copy()
     # renewal 间隔 = 相邻重建事件的绝对步号差(首个事件从 0 计)
@@ -177,19 +193,22 @@ def run(tag, box, dt_fs, use_hmr, equil_ps, meas_ps, episode_ps=5.0, seed=7):
     wall = time.time() - t0
     np.savez_compressed(RESULTS / f"{tag}.npz", max_d=max_d, msd=msd, mw=mw,
                         mw_heavy=mw_heavy, mde_heavy=mde_heavy,
-                        msd_heavy=msd_heavy,
+                        msd_heavy=msd_heavy, mw_h=mw_h,
                         dt_fs=dt_fs, ep_len=ep_len, w_len=w_len,
                         n_atoms=sys_.getNumParticles(),
                         n_heavy=int(heavy.sum()),
                         box=box, grid=grid, hmr=use_hmr, seed=seed,
                         renew_steps=renew_steps,
                         renew_heavy_steps=renew_heavy_steps,
-                        n_flags=n_flags,
+                        n_flags=n_flags, n_flags_heavy=n_flags_heavy,
                         d_primary=d_primary, openmm=openmm.__version__)
     summary = dict(tag=tag, n_atoms=sys_.getNumParticles(), dt_fs=dt_fs,
                    hmr=use_hmr, n_hmr=n_h, meas_ps=meas_ps, episode_ps=episode_ps,
                    equil_ps=equil_ps, wall_min=wall / 60,
                    n_renew=int(len(renew_steps)), n_flags=n_flags,
+                   n_renew_heavy=int(len(renew_heavy_steps)),
+                   n_flags_heavy=n_flags_heavy, d_primary=d_primary,
+                   platform=platform,
                    openmm=openmm.__version__)
     print(json.dumps(summary), flush=True)
     (RESULTS / f"{tag}.json").write_text(json.dumps(summary, indent=1))
@@ -205,8 +224,13 @@ if __name__ == "__main__":
     p.add_argument("--equil-ps", type=float, default=20.0)
     p.add_argument("--meas-ps", type=float, default=100.0)
     p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--d", type=float, default=0.05,
+                   help="d_primary (ruling a re-measure: 0.14)")
+    p.add_argument("--platform", default="CPU",
+                   help="OpenMM platform (CUDA via conda openfe_env)")
     p.add_argument("--smoke", action="store_true")
     a = p.parse_args()
     if a.smoke:
         a.equil_ps, a.meas_ps = 2.0, 4.0
-    run(a.tag, a.box, a.dt, bool(a.hmr), a.equil_ps, a.meas_ps, seed=a.seed)
+    run(a.tag, a.box, a.dt, bool(a.hmr), a.equil_ps, a.meas_ps, seed=a.seed,
+        d_primary=a.d, platform=a.platform)

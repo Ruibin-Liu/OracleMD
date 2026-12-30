@@ -15,7 +15,9 @@ beyond rc+skin are exact zero / absent) + pillar 3 (the O-step RNG keys
 on the ABSOLUTE step counter, never a window-relative one).  The M2 gate:
 forall K in {1,5,25,50}, same binary, bitwise-equal trajectories.
 
-C1 flag (ruling a): heavy-atom (mass >= 2) displacement from the window
+C1 flag (ruling a): heavy-atom (mass > 3.5 -- rigid-water H excluded
+per spec 5.2; HMR x3 puts water H at 3.02, which a mass >= 2 filter
+would wrongly include) displacement from the window
 start vs d_thresh = 0.14 nm; K=50 is the deliberate over-budget point
 (200 fs heavy-atom displacement p50 0.16-0.18 > 0.14 at dt=4 fs).
 """
@@ -109,7 +111,9 @@ def md_window(ctx, x, v, pairs, step0, k_steps, x_snap=None,
 
     The neighbor list is rebuilt at the window start.  Returns the C1
     flag count: heavy-atom displacement from the window start crossing
-    D_THRESH (rule a; heavy = mass >= 2)."""
+    D_THRESH (rule a; heavy = mass > 3.5, rigid-water H excluded:
+    spec 5.2 -- the mass >= 2 proxy silently includes HMR x3 water H
+    at 3.02, found by the q006 d=0.14 re-measure 2026-12-30)."""
     import cupy as cp
     from gpu import integrate
     n, R = ctx.n, x.shape[0] // (3 * ctx.n)
@@ -154,9 +158,9 @@ def md_window(ctx, x, v, pairs, step0, k_steps, x_snap=None,
             fq_snap.append(cp.asnumpy(Fq).copy())
     # C1 flag: heavy-atom displacement vs window start (rule a)
     x_end = cp.asnumpy(x).reshape(n, R, 3)
-    if (ctx.mass >= 2.0).any():
+    if (ctx.mass > 3.5).any():
         disp = np.abs(x_end - x_win0)
-        worst = float(disp[ctx.mass >= 2.0].max())
+        worst = float(disp[ctx.mass > 3.5].max())
         if worst > D_THRESH:
             flags += 1
     return flags

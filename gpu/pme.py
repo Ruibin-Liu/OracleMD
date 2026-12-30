@@ -891,12 +891,17 @@ def spread(x, q, box, *, ng: int = 128, tc: int = 12, mode: str = "tile",
     return grid.reshape(R, ng, ng, ng)
 
 
-def interp_forces(x, q, pot, box, *, ng: int = 128):
+def interp_forces(x, q, pot, box, *, ng: int = 128, out=None):
     """Adjoint-gradient reciprocal forces (N, R, 3) f64.
 
     pot: (R, ng**3) f64 potential grid = N_grid * irfftn-chain phi
     (production: cuFFT chain; alignment: numpy chain).  Dual gate vs opus
-    (sequential vs pairwise 64-point sum); sign/gradient semantics exact."""
+    (sequential vs pairwise 64-point sum); sign/gradient semantics exact.
+
+    out: 预分配稳定 f64 缓冲 (flat (N*R*3,),) —— CUDA graph 捕获模式
+    (graph_window g2):复用固定指针,免每步分配;此模式下跳过
+    synchronize(捕获期禁止),由调用方在窗口边界同步。
+    """
     import cupy as cp
     _, _, _, k_interp, _csa, _css, _cse = _module(ng, 12)
     dev = lambda a: cp.asarray(np.ascontiguousarray(a, dtype=np.float64)) \
@@ -906,9 +911,14 @@ def interp_forces(x, q, pot, box, *, ng: int = 128):
     pot = dev(pot)
     N, R, _ = x.shape
     inv = _inv_diag(box)
-    F = cp.zeros(N * R * 3)
+    if out is None:
+        F = cp.zeros(N * R * 3)
+    else:
+        F = out
+        F.fill(0.0)
     k_interp(((N * R + 255) // 256,), (256,),
              (x, q, pot, F, N, R, float(inv[0, 0]), float(inv[1, 1]),
               float(inv[2, 2])))
-    cp.cuda.Stream.null.synchronize()
+    if out is None:
+        cp.cuda.Stream.null.synchronize()
     return F.reshape(N, R, 3)

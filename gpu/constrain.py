@@ -145,7 +145,8 @@ def _kernels():
     return _SRC_CACHE["k"]
 
 
-def shake_water(x, invm, *, r_oh: float, r_hh: float, iters: int = 12):
+def shake_water(x, invm, *, r_oh: float, r_hh: float, iters: int = 12,
+                sync: bool = True):
     """In-place fixed-iteration SHAKE on rigid waters (x cupy (N*R*3,))."""
     import cupy as cp
     k_shake, _ = _kernels()
@@ -153,10 +154,11 @@ def shake_water(x, invm, *, r_oh: float, r_hh: float, iters: int = 12):
     R = x.shape[0] // (nw * 9)
     k_shake(((nw * R + 255) // 256,), (256,),
             (x, cp.asarray(invm), nw, R, iters, float(r_oh), float(r_hh)))
-    cp.cuda.Stream.null.synchronize()
+    if sync:
+        cp.cuda.Stream.null.synchronize()
 
 
-def project_water(v, x, invm, *, iters: int = 12):
+def project_water(v, x, invm, *, iters: int = 12, sync: bool = True):
     """In-place radial velocity projection (v cupy (N*R*3,))."""
     import cupy as cp
     _, k_proj = _kernels()
@@ -164,4 +166,5 @@ def project_water(v, x, invm, *, iters: int = 12):
     R = v.shape[0] // (nw * 9)
     k_proj(((nw * R + 255) // 256,), (256,), (v, x, cp.asarray(invm),
                                               nw, R, iters))
-    cp.cuda.Stream.null.synchronize()
+    if sync:
+        cp.cuda.Stream.null.synchronize()

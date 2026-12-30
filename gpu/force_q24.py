@@ -159,7 +159,8 @@ def _module():
 
 
 def direct_forces_q(x, q, sig, eps, nlist, ncnt, alpha: float, rc: float,
-                    box=None, block: int = 128):
+                    box=None, block: int = 128, fq_out=None,
+                    sticky_out=None):
     """Q24.40 direct-space forces (pillar 1 production form).
 
     Returns (Fq, n_overflow): Fq int64 (N, R, 3) raw accumulator
@@ -188,12 +189,20 @@ def direct_forces_q(x, q, sig, eps, nlist, ncnt, alpha: float, rc: float,
 
     if hasattr(x, "get"):
         x_dev = cp.ascontiguousarray(x, dtype=np.float64)
-        xh = cp.asnumpy(x)
     else:
-        xh = np.ascontiguousarray(x, dtype=np.float64)
-        x_dev = cp.asarray(xh)
-    Fq = cp.zeros(N * R * 3, dtype=cp.int64)
-    sticky = cp.zeros(1, dtype=cp.int32)
+        x_dev = cp.asarray(
+            np.ascontiguousarray(x, dtype=np.float64))
+    graph_mode = fq_out is not None
+    if fq_out is None:
+        Fq = cp.zeros(N * R * 3, dtype=cp.int64)
+    else:
+        Fq = fq_out
+        Fq.fill(0)
+    if sticky_out is None:
+        sticky = cp.zeros(1, dtype=cp.int32)
+    else:
+        sticky = sticky_out
+        sticky.fill(0)
     args = (x_dev, _d(nlist, np.int32), _d(ncnt, np.int32),
             _d(q), _d(sig), _d(eps),
             Fq, sticky, N, R, maxnb, 1 if box is not None else 0,
@@ -206,6 +215,10 @@ def direct_forces_q(x, q, sig, eps, nlist, ncnt, alpha: float, rc: float,
     args = args + (scale, float(vmax))
     grid = ((N * R + block - 1) // block,)
     k(grid, (block,), args)
+    if graph_mode:
+        # 捕获模式:sticky 保持设备缓冲(窗口边界读,spec「checked at
+        # graph/window boundaries」),免捕获期同步/回读
+        return Fq.reshape(N, R, 3), sticky
     cp.cuda.Stream.null.synchronize()
     return Fq.reshape(N, R, 3), int(cp.asnumpy(sticky)[0])
 

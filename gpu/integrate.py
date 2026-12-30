@@ -63,7 +63,8 @@ extern "C" __global__ void drift_orn(
     double* __restrict__ x, double* __restrict__ v,
     const double* __restrict__ m, int nr, int R,
     double s, double gamma, double dt, double kT,
-    unsigned long long step, unsigned long long seed,
+    const unsigned long long* __restrict__ step_ptr,
+    unsigned long long seed,
     const double* __restrict__ wi,
     const unsigned long long* __restrict__ ki,
     const double* __restrict__ fi,
@@ -71,6 +72,11 @@ extern "C" __global__ void drift_orn(
 {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= nr) return;
+    // spec s7: device-side step counter (graph capture-time param;
+    // NEVER cudaGraphExecKernelNodeSetParams).  The serial path writes
+    // the same persistent device buffer via the wrapper, so serial and
+    // graph share one kernel binary.
+    unsigned long long step = *step_ptr;
     int a = idx / R, r = idx - a * R;
     double c = exp(-gamma * dt);
     double ns = sqrt((kT * (1.0 - c * c)) / m[a]);
@@ -163,17 +169,19 @@ def _d(a):
     return cp.asarray(np.ascontiguousarray(a, dtype=np.float64))
 
 
-def half_kick(v, f, mass, n: int, r: int, s: float):
+def half_kick(v, f, mass, n: int, r: int, s: float, sync: bool = True):
     """In-place opus kick: v += (s*f)/m (v/f flat (n*r*3,), mass (n,))."""
     import cupy as cp
     k_kick, _ = _kernels()
     n_tot = n * r * 3
     k_kick(((n_tot + 255) // 256,), (256,),
            (v, f, _d(mass), n_tot, r * 3, float(s)))
-    cp.cuda.Stream.null.synchronize()
+    if sync:
+        cp.cuda.Stream.null.synchronize()
 
 
 _TABLES_DEV: dict = {}
+_STEP_DEV: dict = {}   # persistent device step counter (spec §7)
 
 
 def _rng_tables():
@@ -190,17 +198,32 @@ def _rng_tables():
 
 
 def drift_orn(x, v, mass, n: int, r: int, *, s: float, gamma: float,
-              dt: float, kT: float, step: int, seed: int):
-    """In-place half-drift + (optional) O-step + half-drift."""
+              dt: float, kT: float, step: int | None = None,
+              step_ptr=None, seed: int = 0, sync: bool = True):
+    """In-place half-drift + (optional) O-step + half-drift.
+
+    step 来源二选一(柱 3 RNG 键于绝对步计数):
+      step (host int) —— 串行路径,写入模块级持久设备缓冲后发射
+        (每次一个 8 字节 fill 内核,值位级同旧标量入参);
+      step_ptr (device u64 (1,)) —— graph 路径,直接读设备计数器,
+        计数器由捕获图内的 step_inc 维护(spec §7,不用
+        cudaGraphExecKernelNodeSetParams)。
+    """
     import cupy as cp
     _, k_drift = _kernels()
     t = _rng_tables()
+    if step_ptr is None:
+        if "s" not in _STEP_DEV:
+            _STEP_DEV["s"] = cp.zeros(1, dtype=cp.uint64)
+        _STEP_DEV["s"].fill(int(step))
+        step_ptr = _STEP_DEV["s"]
     nr = n * r
     k_drift(((nr + 255) // 256,), (256,),
             (x, v, _d(mass), nr, r, float(s), float(gamma), float(dt),
-             float(kT), np.uint64(step), np.uint64(seed),
+             float(kT), step_ptr, np.uint64(seed),
              t["wi"], t["ki"], t["fi"], t["nor_r"], t["nor_inv_r"]))
-    cp.cuda.Stream.null.synchronize()
+    if sync:
+        cp.cuda.Stream.null.synchronize()
 
 
 def baoab_step(x, v, f, mass, invm, n: int, r: int, *, dt: float,

@@ -146,7 +146,8 @@ class GraphWindow:
         import cupy as cp
         ctx = self.ctx
         ng = ctx.ng
-        grid = ctx.pme.spread(x3, d["q"], ctx.box, ng=ng, mode="tile")
+        grid = ctx.pme.spread(x3, d["q"], ctx.box, ng=ng, mode="tile",
+                              alch=d["alch"], lam=ctx.lam_dev)
         cp.multiply(grid.reshape(-1), 2.0 ** -48, out=ws["gf"])
         ws["G"][...] = cp.fft.rfftn(ws["gf"].reshape(R, ng, ng, ng),
                                     axes=(1, 2, 3))
@@ -167,12 +168,14 @@ class GraphWindow:
         ctx = self.ctx
         # PME reciprocal forces (adjoint gather)
         ctx.pme.interp_forces(x3, d["q"], ws["pot"].reshape(R, -1),
-                              ctx.box, ng=ctx.ng, out=ws["frec"])
+                              ctx.box, ng=ctx.ng, out=ws["frec"],
+                              alch=d["alch"], lam=ctx.lam_dev)
         # direct space: Q24.40 per-pair accumulation (device sticky)
         ctx.force_q24.direct_forces_q(
             x3, d["q"], d["sig"], d["eps"], d_nlist, d_ncnt,
             ctx.alpha, ctx.rc, box=ctx.box,
-            fq_out=ws["fq"], sticky_out=ws["sticky_step"])
+            fq_out=ws["fq"], sticky_out=ws["sticky_step"],
+            alch=d["alch"], lam=ctx.lam_dev, alch_mode=ctx.alch_mode)
         # alchemical bonds: Q24.40 append-only accumulation (M3)
         if ctx.bonds is not None:
             from gpu import bonded

@@ -33,7 +33,7 @@ class StepCtx:
 
     def __init__(self, *, q, sig, eps, mass, box, ng, tc, alpha, rc, skin,
                  dt, gamma, kT, seed, r_oh, r_hh, shake_iters=12,
-                 bonds=None):
+                 bonds=None, alch=None, alch_mode=0):
         import cupy as cp
         self.q = np.ascontiguousarray(q, dtype=np.float64)
         self.sig = np.ascontiguousarray(sig, dtype=np.float64)
@@ -61,6 +61,17 @@ class StepCtx:
                     order=4)
         self.inv_box = g.inv_box
         ch = np.ascontiguousarray(g.c[:, :, :self.ng // 2 + 1])
+        # opus.pme normalization: phi = N_grid_total * ifftn(qhat * c).
+        # The N factor was MISSING from the GPU FFT chain since the
+        # first water-engine commit -- found 2026-12-31 by the M3 A6
+        # cross-check (GPU forces vs opus.alchem): the recip forces
+        # were ng**3 (~10x4-10x5) times too small.  It survived because
+        # every bitwise gate is GPU-vs-GPU self-consistent and the
+        # dynamics fixtures were charge-zero, so nothing ever
+        # cross-checked the ABSOLUTE reciprocal forces.  ng is a power
+        # of two (enforced) -> ng**3 is a power of two -> the multiply
+        # is EXACT (no rounding, no ulp change in the fix itself).
+        ch = ch * float(self.ng ** 3)
         self.c_half_dev = cp.asarray(ch)
         from gpu import force_q24, pme
         self.pme = pme
@@ -86,6 +97,21 @@ class StepCtx:
             }
         else:
             self.bonds = None
+        # alchemical atom flags (M3, spec 4.6): q_i(lam) = lam*q_i on
+        # alchemical atoms (annihilation/decouple charge form); the
+        # softcore LJ applies to pairs with exactly one alchemical atom
+        # (alch_mode 0 "full", the decouple default) or any (1 "all").
+        # None -> all zero (the water engine, bitwise unchanged).
+        if alch is not None:
+            # alchemical atom INDICES (the opus.alchem convention);
+            # stored as an (n,) int8 flag array for the kernels
+            idx = np.asarray(alch, dtype=np.int64).ravel()
+            flags = np.zeros(self.n, dtype=np.int8)
+            flags[idx] = 1
+            self.alch = flags
+        else:
+            self.alch = None
+        self.alch_mode = int(alch_mode)
         # per-SLOT lambda state (M3, spec 4.4/8.1): a FIXED device
         # buffer attached by the HREX driver; HREX swaps are CONTENT
         # permutations (pointer never changes -> captured graphs stay
@@ -124,6 +150,10 @@ class StepCtx:
             self._dev["eps"] = cp.asarray(self.eps)
             self._dev["mass"] = cp.asarray(self.mass)
             self._dev["invm"] = cp.asarray(self.invm)
+            if self.alch is not None:
+                self._dev["alch"] = cp.asarray(self.alch)
+            else:
+                self._dev["alch"] = None
             if self.bonds is not None:
                 self._dev["r0"] = cp.asarray(self.bonds["r0"])
                 self._dev["k0"] = cp.asarray(self.bonds["k0"])
@@ -197,7 +227,8 @@ def md_window(ctx, x, v, pairs, step0, k_steps, x_snap=None,
     for step in range(step0, step0 + k_steps):
         # PME: spread -> dequant -> rfft -> c(m) -> irfft -> phi
         grid = ctx.pme.spread(x3, d["q"], ctx.box, ng=ctx.ng,
-                              mode="tile")
+                              mode="tile", alch=d["alch"],
+                              lam=ctx.lam_dev)
         gf = grid.astype(np.float64) * (2.0 ** -48)
         G = cp.fft.rfftn(gf, axes=(1, 2, 3))
         G *= ctx.c_half_dev
@@ -205,11 +236,15 @@ def md_window(ctx, x, v, pairs, step0, k_steps, x_snap=None,
                             axes=(1, 2, 3)).real
         f_recip = ctx.pme.interp_forces(x3, d["q"],
                                         pot.reshape(ctx.r_rep, -1),
-                                        ctx.box, ng=ctx.ng)
+                                        ctx.box, ng=ctx.ng,
+                                        alch=d["alch"], lam=ctx.lam_dev)
         # direct: Q24.40 per-pair accumulation
+        if ctx._lam_dev is not None and ctx._lam_dev.shape[0] != R:
+            raise RuntimeError("lam buffer R mismatch")
         Fq_dir, sticky = ctx.force_q24.direct_forces_q(
             x3, d["q"], d["sig"], d["eps"], d_nlist, d_ncnt,
-            ctx.alpha, ctx.rc, box=ctx.box)
+            ctx.alpha, ctx.rc, box=ctx.box, alch=d["alch"],
+            lam=ctx.lam_dev, alch_mode=ctx.alch_mode)
         # alchemical bonds: Q24.40 append-only accumulation (M3)
         if ctx.bonds is not None:
             from gpu import bonded

@@ -234,6 +234,7 @@ __device__ __forceinline__ void coords_u(
 // v1: global-atomic spread (oracle path; bitwise == opus spread)
 extern "C" __global__ void spread_v1(
     const double* __restrict__ x, const double* __restrict__ q,
+    const char* __restrict__ alch, const double* __restrict__ lam,
     long long* __restrict__ grid, int N, int R,
     double invlx, double invly, double invlz, double scale)
 {
@@ -248,7 +249,9 @@ extern "C" __global__ void spread_v1(
     wts4(u1, ay, ayu, wy);
     wts4(u2, az, azu, wz);
     long long* g = grid + (long long)r * NG * NG * NG;
-    double qi = q[a];
+    // alchemical q(lam) (M3): scale = 1 - alch*(1-lam); exactly 1.0
+    // (bitwise identity) for non-alchemical atoms
+    double qi = q[a] * (1.0 - (double)alch[a] * (1.0 - lam[r]));
     for (int dz = 0; dz < 4; ++dz)
         for (int dy = 0; dy < 4; ++dy)
             for (int dx = 0; dx < 4; ++dx) {
@@ -272,6 +275,7 @@ extern "C" __global__ void spread_v1(
 // points are flushed by their own owner blocks).
 extern "C" __global__ void spread_tile(
     const double* __restrict__ xs, const double* __restrict__ qs,
+    const char* __restrict__ alchs, const double* __restrict__ lam,
     const signed char* __restrict__ shift,
     const int* __restrict__ cell_start, const int* __restrict__ cell_end,
     const int* __restrict__ cell_origin,
@@ -299,7 +303,9 @@ extern "C" __global__ void spread_tile(
         int sx = (int)shift[(e * R + r) * 3] * NG;
         int sy = (int)shift[(e * R + r) * 3 + 1] * NG;
         int sz = (int)shift[(e * R + r) * 3 + 2] * NG;
-        double qi = qs[e];
+        // alchemical q(lam) (M3): scale exactly 1.0 for non-alch
+        double qi = qs[e]
+            * (1.0 - (double)alchs[e] * (1.0 - lam[r]));
         for (int dz = 0; dz < 4; ++dz) {
             int tz = azu[dz] + sz - oz + 1;
             if (tz < 0 || tz >= TS) continue;
@@ -349,6 +355,7 @@ extern "C" __global__ void spread_tile(
 //   dE/du_0 = q * sum (dw0*m1*m2)*phi ;  F_0 = -(invL_0 * dE/du_0)
 extern "C" __global__ void interp_gather(
     const double* __restrict__ x, const double* __restrict__ q,
+    const char* __restrict__ alch, const double* __restrict__ lam,
     const double* __restrict__ pot, double* __restrict__ F,
     int N, int R, double invlx, double invly, double invlz)
 {
@@ -364,7 +371,8 @@ extern "C" __global__ void interp_gather(
     wts4_cf(u1, ay, ayu, wy, dwy);
     wts4_cf(u2, az, azu, wz, dwz);
     const double* g = pot + (long long)r * NG * NG * NG;
-    double qi = q[a];
+    // alchemical q(lam) (M3): scale exactly 1.0 for non-alch
+    double qi = q[a] * (1.0 - (double)alch[a] * (1.0 - lam[r]));
     double sx = 0.0, sy = 0.0, sz = 0.0;
     // opus product order per force component (left-to-right over dims):
     //   F0: ((dw0*m1)*m2)*phi   F1: ((m0*dw1)*m2)*phi   F2: ((m0*m1)*dw2)*phi
@@ -835,12 +843,34 @@ def cell_sort_device(x, box, ng: int, tc: int):
     return atom_e, shift, cs, ce, origin, int(used.size)
 
 
+_ALCH0: dict = {}
+_LAM0: dict = {}
+
+
+def _alch_zeros(n):
+    import cupy as cp
+    if n not in _ALCH0:
+        _ALCH0[n] = cp.zeros(n, dtype=cp.int8)
+    return _ALCH0[n]
+
+
+def _lam_zeros(rr):
+    import cupy as cp
+    if rr not in _LAM0:
+        _LAM0[rr] = cp.zeros(rr)
+    return _LAM0[rr]
+
+
 def spread(x, q, box, *, ng: int = 128, tc: int = 12, mode: str = "tile",
-           block: int = 128):
+           block: int = 128, alch=None, lam=None):
     """Q16.48 charge grid (R, ng**3) int64, bitwise == opus.pme.spread.
 
     mode='v1' is the global-atomic oracle path (same bitwise result,
-    slower); mode='tile' is the production path (E0h2 shape, 2.78x)."""
+    slower); mode='tile' is the production path (E0h2 shape, 2.78x).
+
+    alch: (N,) int8 alchemical flags; lam: (R,) per-SLOT lambda
+    (M3): q_i(lam_r) = lam_r*q_i on alchemical atoms, exactly q_i
+    otherwise (bitwise identity for the water engine)."""
     import cupy as cp
     assert mode in ("v1", "tile")
     mod, k_v1, k_tile, _k_interp, k_csa, k_css, k_cse = _module(ng, tc)
@@ -857,10 +887,18 @@ def spread(x, q, box, *, ng: int = 128, tc: int = 12, mode: str = "tile",
         xh = np.ascontiguousarray(x, dtype=np.float64)
         qh = np.ascontiguousarray(q, dtype=np.float64)
         d_x, d_q = cp.asarray(xh), cp.asarray(qh)
+    if alch is None:
+        alch = _alch_zeros(N)
+    elif not hasattr(alch, "get"):
+        alch = cp.asarray(np.ascontiguousarray(alch, dtype=np.int8))
+    if lam is None:
+        lam = _lam_zeros(R)
+    elif not hasattr(lam, "get"):
+        lam = cp.asarray(np.ascontiguousarray(lam, dtype=np.float64))
     if mode == "v1":
         k_v1(((N * R + 255) // 256,), (256,),
-             (d_x, d_q, grid, N, R, float(inv[0, 0]), float(inv[1, 1]),
-              float(inv[2, 2]), float(SCALE)))
+             (d_x, d_q, alch, lam, grid, N, R, float(inv[0, 0]),
+              float(inv[1, 1]), float(inv[2, 2]), float(SCALE)))
     else:
         if hasattr(x, "get"):
             # device input: cell assignment on device (no host roundtrip;
@@ -870,17 +908,28 @@ def spread(x, q, box, *, ng: int = 128, tc: int = 12, mode: str = "tile",
             aidx = atom_e.astype(cp.int64)
             xs_s = d_x[aidx]
             qs_s = d_q[aidx]
+            alch_s = alch[aidx]
             k_tile((max(ncell, 1) * R,), (block,),
-                   (xs_s, qs_s, shift, cs, ce,
+                   (xs_s, qs_s, alch_s, lam, shift, cs, ce,
                     org.reshape(-1),
                     grid, np.int32(ncell), np.int32(R),
                     float(inv[0, 0]), float(inv[1, 1]), float(inv[2, 2]),
                     float(SCALE)))
         else:
             atom_e, shift, cs, ce, org, ncell = cell_sort(xh, box, ng, tc)
+            alch_h = (alch.get() if hasattr(alch, "get")
+                      else (np.asarray(alch, dtype=np.int8)
+                            if alch is not None else None))
+            alch_h = (np.zeros(N, dtype=np.int8) if alch_h is None
+                      else alch_h)
+            lam_h = (lam.get() if hasattr(lam, "get")
+                     else (np.asarray(lam) if lam is not None
+                           else np.zeros(R)))
             k_tile((max(ncell, 1) * R,), (block,),
                    (cp.asarray(np.ascontiguousarray(xh[atom_e])),
                     cp.asarray(np.ascontiguousarray(qh[atom_e])),
+                    cp.asarray(np.ascontiguousarray(alch_h[atom_e])),
+                    cp.asarray(np.ascontiguousarray(lam_h)),
                     cp.asarray(shift),
                     cp.asarray(cs), cp.asarray(ce),
                     cp.asarray(org.reshape(-1)),
@@ -891,7 +940,8 @@ def spread(x, q, box, *, ng: int = 128, tc: int = 12, mode: str = "tile",
     return grid.reshape(R, ng, ng, ng)
 
 
-def interp_forces(x, q, pot, box, *, ng: int = 128, out=None):
+def interp_forces(x, q, pot, box, *, ng: int = 128, out=None,
+                  alch=None, lam=None):
     """Adjoint-gradient reciprocal forces (N, R, 3) f64.
 
     pot: (R, ng**3) f64 potential grid = N_grid * irfftn-chain phi
@@ -916,9 +966,17 @@ def interp_forces(x, q, pot, box, *, ng: int = 128, out=None):
     else:
         F = out
         F.fill(0.0)
+    if alch is None:
+        alch = _alch_zeros(N)
+    elif not hasattr(alch, "get"):
+        alch = cp.asarray(np.ascontiguousarray(alch, dtype=np.int8))
+    if lam is None:
+        lam = _lam_zeros(R)
+    elif not hasattr(lam, "get"):
+        lam = cp.asarray(np.ascontiguousarray(lam, dtype=np.float64))
     k_interp(((N * R + 255) // 256,), (256,),
-             (x, q, pot, F, N, R, float(inv[0, 0]), float(inv[1, 1]),
-              float(inv[2, 2])))
+             (x, q, alch, lam, pot, F, N, R, float(inv[0, 0]),
+              float(inv[1, 1]), float(inv[2, 2])))
     if out is None:
         cp.cuda.Stream.null.synchronize()
     return F.reshape(N, R, 3)

@@ -54,7 +54,10 @@ extern "C" __global__ void direct_q(
     const double* __restrict__ x, const int* __restrict__ nlist,
     const int* __restrict__ ncount,
     const double* __restrict__ q, const double* __restrict__ sig,
-    const double* __restrict__ eps, long long* __restrict__ Fq,
+    const double* __restrict__ eps,
+    const char* __restrict__ alch, const double* __restrict__ lam,
+    const int alch_mode,
+    long long* __restrict__ Fq,
     int* __restrict__ sticky,
     int N, int R, int maxnb, int periodic,
     double rc2, double alpha,
@@ -68,6 +71,13 @@ extern "C" __global__ void direct_q(
     long long i = ((long long)a * R + r) * 3;
     double xi = x[i], yi = x[i + 1], zi = x[i + 2];
     double qa = q[a], sa = sig[a], ea = eps[a];
+    // alchemical lambda (M3): q_i(lam_r) = lam_r * q_i on alchemical
+    // atoms (annihilation/decouple charge form, opus.alchem semantics).
+    // scale = 1 - alch*(1-lam) is EXACTLY 1.0 for non-alchemical atoms
+    // (multiply by 1.0 is bitwise identity -> the water engine path is
+    // unchanged).  Branchless arithmetic select, no control flow.
+    double lam_r = lam[r];
+    double qsc_a = 1.0 - (double)alch[a] * (1.0 - lam_r);
     long long ax = 0, ay = 0, az = 0;
     int nb = ncount[a];
     for (int k = 0; k < nb; ++k) {
@@ -89,14 +99,35 @@ extern "C" __global__ void direct_q(
         double sr2 = s * s * inv_r2;
         double sr6 = sr2 * sr2 * sr2;
         double eij = sqrt(ea * eps[j]);
-        double dulj = -24.0 * eij * (2.0 * sr6 * sr6 - sr6) * inv_r;
+        // pair class is WARP-UNIFORM (threads = (a, r) of the same pair
+        // (a, k)) -> the softcore branch never diverges within a warp.
+        // mode 0 "full" (decouple default): exactly-one-alch pairs;
+        // mode 1 "all" (annihilate, the A6 sweep option): any-alch pairs.
+        // At lam=1 the softcore reduces algebraically to the plain LJ.
+        double dulj;
+        int scpair = alch_mode ? (alch[a] | alch[j])
+                               : (alch[a] ^ alch[j]);
+        if (scpair) {
+            // frozen softcore (spec 4.3: alpha=0.5, a=b=1, c=6,
+            // combine-then-softcore): S = 0.5(1-lam) + (r/sig)^6;
+            // with u = (sig/r)^6 = sr6:  S^{-1} = u / (1 + beta u)
+            // (numerically stable both ends); dU/dr = 24 eps lam
+            // Sinv^2 (1 - 2 Sinv) / (u r)   == opus.alchem.softcore_lj
+            double beta = 0.5 * (1.0 - lam_r);
+            double sinv = sr6 / (1.0 + beta * sr6);
+            dulj = 24.0 * eij * lam_r * sinv * sinv
+                   * (1.0 - 2.0 * sinv) * (1.0 / sr6) * inv_r;
+        } else {
+            dulj = -24.0 * eij * (2.0 * sr6 * sr6 - sr6) * inv_r;
+        }
         double ar = alpha * rr;
         double y = ar * ar;
         double emx2 = exp(-y);
         double er = erfc_poly(ar, emx2);
         double dcoul = -(er * inv_r2 + 2.0 * alpha * INV_SQRT_PI * emx2
                          * inv_r);
-        double duc = KE * (qa * q[j]) * dcoul;
+        double qsc_j = 1.0 - (double)alch[j] * (1.0 - lam_r);
+        double duc = KE * ((qa * qsc_a) * (q[j] * qsc_j)) * dcoul;
         double coef = (dulj + duc) * inside * inv_r;
         double fx = coef * dx, fy = coef * dy, fz = coef * dz;
         // clamp bound: float(2^63-1) rounds UP to 2^63, whose llrint
@@ -158,10 +189,35 @@ def _module():
     return _SRC_CACHE["k"]
 
 
+_ALCH0: dict = {}   # stable all-zeros device buffers (graph pointers)
+_LAM0: dict = {}
+
+
+def _alch_zeros(n):
+    import cupy as cp
+    if n not in _ALCH0:
+        _ALCH0[n] = cp.zeros(n, dtype=cp.int8)
+    return _ALCH0[n]
+
+
+def _lam_zeros(rr):
+    import cupy as cp
+    if rr not in _LAM0:
+        _LAM0[rr] = cp.zeros(rr)
+    return _LAM0[rr]
+
+
 def direct_forces_q(x, q, sig, eps, nlist, ncnt, alpha: float, rc: float,
                     box=None, block: int = 128, fq_out=None,
-                    sticky_out=None):
+                    sticky_out=None, alch=None, lam=None, alch_mode=0):
     """Q24.40 direct-space forces (pillar 1 production form).
+
+    alch: (N,) int8 alchemical-atom flags (None -> all-zero: the
+    legacy water-engine path, bitwise identical).  lam: (R,) float64
+    per-SLOT lambda (None -> all-zero).  alch_mode: 0 = "full"
+    (softcore exactly-one-alch pairs, the decouple default), 1 = "all"
+    (annihilate, the A6 sweep option).  q_i(lam_r) = lam_r*q_i on
+    alchemical atoms; softcore LJ per spec 4.3 (frozen).
 
     Returns (Fq, n_overflow): Fq int64 (N, R, 3) raw accumulator
     (dequantize with Fq.to_f64()-equivalent Fq * 2**-40); n_overflow is
@@ -203,8 +259,16 @@ def direct_forces_q(x, q, sig, eps, nlist, ncnt, alpha: float, rc: float,
     else:
         sticky = sticky_out
         sticky.fill(0)
+    if alch is None:
+        alch = _alch_zeros(N)
+    else:
+        alch = _d(alch, np.int8)
+    if lam is None:
+        lam = _lam_zeros(R)
+    else:
+        lam = _d(lam)
     args = (x_dev, _d(nlist, np.int32), _d(ncnt, np.int32),
-            _d(q), _d(sig), _d(eps),
+            _d(q), _d(sig), _d(eps), alch, lam, np.int32(alch_mode),
             Fq, sticky, N, R, maxnb, 1 if box is not None else 0,
             rc * rc, alpha)
     if box is not None:

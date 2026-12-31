@@ -173,7 +173,15 @@ class GraphWindow:
             x3, d["q"], d["sig"], d["eps"], d_nlist, d_ncnt,
             ctx.alpha, ctx.rc, box=ctx.box,
             fq_out=ws["fq"], sticky_out=ws["sticky_step"])
-        # window-level sticky accumulation (boundary-read semantics)
+        # alchemical bonds: Q24.40 append-only accumulation (M3)
+        if ctx.bonds is not None:
+            from gpu import bonded
+            bonded.bond_forces_q(
+                x3, d["amap"], d["r0"], d["k0"], d["dk"],
+                ctx.lam_dev, box=ctx.box, fq_out=ws["fq"],
+                sticky_out=ws["sticky_step"])
+        # window-level sticky accumulation (boundary-read semantics;
+        # AFTER both the direct and the bond kernels)
         cp.add(ws["sticky_win"], ws["sticky_step"], out=ws["sticky_win"])
         # combine: opus quantizes the recip contribution once per atom
         cp.multiply(ws["frec"], float(1 << 40), out=ws["t_f"])
@@ -187,8 +195,9 @@ class GraphWindow:
         f = ws["f64"]
         if not first:
             half_kick(v, f, d["mass"], n, R, s, sync=False)
-            project_water(v, x, d["invm"], iters=ctx.shake_iters,
-                          sync=False)
+            if ctx.r_oh is not None:
+                project_water(v, x, d["invm"], iters=ctx.shake_iters,
+                              sync=False)
         half_kick(v, f, d["mass"], n, R, s, sync=False)
         drift_orn(x, v, d["mass"], n, R, s=s, gamma=ctx.gamma,
                   dt=ctx.dt, kT=ctx.kT, step_ptr=ws["d_step"],

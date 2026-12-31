@@ -518,6 +518,16 @@ IR + ∂U/∂λ 自动微分 + **A6** · 软核对齐 §4.6 冻结定义(A2 见�
 
 HREX(2×24 + Gibbs 全对)· u_kn 落库 schema · λ-dynamics/MSλD + ALF(与 HREX 互斥)· pymbar 4 · A7a–d · 谐振子端到端 ΔG。
 
+> 2026-12-31 生产侧垂直切片落地(M3 第一块): GPU 谐振子 HREX 全链——
+> - gpu/bonded.py: 炼金键合力内核(Q24.40 逐贡献量化 + ±2^62 饱和同 force_q24; 每原子一线程寄存器累加 + 单写者读改写——零原子, 规避 int64 atomicAdd 的 NVRTC arch 可移植性问题; Newton-3 靠 llrint 对称性在整数累加中精确成立, 两原子线程独立计算同一量化值); k_b(λ_r) = k0[b]+lam[r]·dk[b] 内核内实时求值(§4.5)
+> - StepCtx: bonds + attach_lam/update_lam——λ = 每 slot 的 state(§4.4), 固定设备缓冲, HREX 交换 = 纯内容置换 → 捕获图指针不变零重捕; 柱 3 RNG 键含 slot(噪声流随槽位不随 λ, 交换中立性成立)
+> - gpu/hrex.py: 生产驱动器(复用参考侧 SlotStateTable/gibbs_pairwise_swap 宿主决策; 窗口边界交换[§7 点 1]; u_kn 列按 state 标签累积 + 置换日志溯源; harmonic_energy_fn = C3 二次展开的线性特例)
+> - md_window/GraphWindow 接入: sticky 窗累计移至 direct+bond 两内核之后
+> - 测试 9 门全绿(tests/test_m3_gpu_hrex.py): 键合力 vs 闭式解(1e-9); ∀K∈{1,5,25} 图 vs 串行位级含中途换 λ(指针稳定性契约); A7a 解析接受率; A7b KS 开/关; 端到端 MBAR vs 解析(生产形态——参考侧只证了独立采样); 槽位纪律(换 λ 不动 x/v); 跨网络不换
+> - 顺带修复: graph_window._body 的 project_water 在 r_oh=None 时未守卫(潜伏 bug, 图+无约束体系首次组合即 n%3 除零)
+> - 统计功率教训(登记): 谐振子 x 弛豫慢(γ=10/ps 欠阻尼 τ~200 步), 短程接受率估计器 σ 级噪声(曾出 1.5σ 假偏差); 引擎三重验证无 bug: OU v 方差 0.997(kT/m)@R=48/8.6 万样本, γ=0 确定性 6 步轨迹 vs 解析分裂映射差 4e-6(=Q24 量化), 1D 分裂映射本征偏差 +1~3%——A7a 需镜像参考功率(12000 步 × R=4)
+> - M3 剩余: 炼金非键 λ 层(软核 §4.6 进 direct/pme 内核——真实药物体系), u_kn 二次展开通用形态(Q-007), MSλD+ALF(互斥), 2×24 生产规模跑
+
 ### M4 — 生产验证
 
 FreeSolv 子集 · JACS set RBFE vs 文献 RMSE(判据 Q-015 已定标,docs/m0/q015_a4_criteria.md;M4 阻塞解除,执行等 GPU 窗口)· 调度器 + EVSI(抢占遵 I-022)。

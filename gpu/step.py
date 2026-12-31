@@ -32,7 +32,8 @@ class StepCtx:
     """Immutable per-system constants + device-resident influence table."""
 
     def __init__(self, *, q, sig, eps, mass, box, ng, tc, alpha, rc, skin,
-                 dt, gamma, kT, seed, r_oh, r_hh, shake_iters=12):
+                 dt, gamma, kT, seed, r_oh, r_hh, shake_iters=12,
+                 bonds=None):
         import cupy as cp
         self.q = np.ascontiguousarray(q, dtype=np.float64)
         self.sig = np.ascontiguousarray(sig, dtype=np.float64)
@@ -65,6 +66,55 @@ class StepCtx:
         self.pme = pme
         self.force_q24 = force_q24
         self._dev = {}
+        # alchemical bonds (M3): bij (nb,2) int32, r0/k0/dk (nb,)
+        # f64; dk = k(1) - k(0); k_b(lambda_r) = k0[b] + lam[r]*dk[b]
+        # evaluated in-kernel.  None = no bonded forces (water engine).
+        if bonds is not None:
+            from gpu.bonded import bond_atom_map
+            amap = bond_atom_map(bonds["bij"], self.n)
+            self.bonds = {
+                "bij": np.ascontiguousarray(
+                    bonds["bij"], dtype=np.int32),
+                "r0": np.ascontiguousarray(
+                    bonds["r0"], dtype=np.float64),
+                "k0": np.ascontiguousarray(
+                    bonds["k0"], dtype=np.float64),
+                "dk": np.ascontiguousarray(
+                    bonds["dk"], dtype=np.float64),
+                "amap": amap,
+                "maxab": int(amap[4]),
+            }
+        else:
+            self.bonds = None
+        # per-SLOT lambda state (M3, spec 4.4/8.1): a FIXED device
+        # buffer attached by the HREX driver; HREX swaps are CONTENT
+        # permutations (pointer never changes -> captured graphs stay
+        # valid).  None until attach_lam is called (bonds require it).
+        self._lam_dev = None
+
+    def attach_lam(self, lam_dev):
+        """Attach the (R,) float64 device lambda buffer (per slot).
+        Call once, before the first window; the pointer is then fixed
+        for the lifetime of the captured graphs."""
+        import cupy as cp
+        if self._lam_dev is not None:
+            raise RuntimeError("lam buffer already attached")
+        self._lam_dev = cp.asarray(lam_dev, dtype=cp.float64)
+        return self._lam_dev
+
+    def update_lam(self, lam_host):
+        """Update the lambda CONTENTS in place (HREX swap semantics:
+        state moves, pointer stays)."""
+        import cupy as cp
+        cp.copyto(self._lam_dev, cp.asarray(lam_host, dtype=cp.float64))
+
+    @property
+    def lam_dev(self):
+        if self._lam_dev is None:
+            if self.bonds is None:
+                return None
+            raise RuntimeError("bonds require ctx.attach_lam() first")
+        return self._lam_dev
 
     def dev_consts(self):
         import cupy as cp
@@ -74,6 +124,13 @@ class StepCtx:
             self._dev["eps"] = cp.asarray(self.eps)
             self._dev["mass"] = cp.asarray(self.mass)
             self._dev["invm"] = cp.asarray(self.invm)
+            if self.bonds is not None:
+                self._dev["r0"] = cp.asarray(self.bonds["r0"])
+                self._dev["k0"] = cp.asarray(self.bonds["k0"])
+                self._dev["dk"] = cp.asarray(self.bonds["dk"])
+                o, bi, bs, ac, mb = self.bonds["amap"]
+                self._dev["amap"] = (cp.asarray(o), cp.asarray(bi),
+                                     cp.asarray(bs), cp.asarray(ac), mb)
         return self._dev
 
     def lists(self, x_host, pairs):
@@ -153,6 +210,13 @@ def md_window(ctx, x, v, pairs, step0, k_steps, x_snap=None,
         Fq_dir, sticky = ctx.force_q24.direct_forces_q(
             x3, d["q"], d["sig"], d["eps"], d_nlist, d_ncnt,
             ctx.alpha, ctx.rc, box=ctx.box)
+        # alchemical bonds: Q24.40 append-only accumulation (M3)
+        if ctx.bonds is not None:
+            from gpu import bonded
+            sticky_b = bonded.bond_forces_q(
+                x3, d["amap"], d["r0"], d["k0"], d["dk"],
+                ctx.lam_dev, box=ctx.box, fq_out=Fq_dir)
+            sticky += sticky_b
         if sticky:
             raise RuntimeError(f"Q24.40 overflow (sticky={sticky})")
         # combine: opus quantizes the recip contribution once per atom

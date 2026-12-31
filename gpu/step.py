@@ -113,18 +113,29 @@ def md_window(ctx, x, v, pairs, step0, k_steps, x_snap=None,
     flag count: heavy-atom displacement from the window start crossing
     D_THRESH (rule a; heavy = mass > 3.5, rigid-water H excluded:
     spec 5.2 -- the mass >= 2 proxy silently includes HMR x3 water H
-    at 3.02, found by the q006 d=0.14 re-measure 2026-12-30)."""
+    at 3.02, found by the q006 d=0.14 re-measure 2026-12-30).
+
+    pairs: undirected host pair list (test-scale brute oracle) or
+    None -> the device-side union cell-list builder (gpu/nblist.py,
+    production; spec 5.2 union semantics, no host roundtrip)."""
     import cupy as cp
     from gpu import integrate
     n, R = ctx.n, x.shape[0] // (3 * ctx.n)
     ctx.r_rep = R
     xh = cp.asnumpy(x).reshape(n, R, 3)
     x_win0 = xh.copy()
-    nlist, ncnt = ctx.lists(xh, pairs)
-    d = ctx.dev_consts()
-    d_nlist = cp.asarray(nlist)
-    d_ncnt = cp.asarray(ncnt)
     x3 = x.reshape(n, R, 3)  # device-side (N, R, 3) view for the kernels
+    if pairs is None:
+        # production path: device-side union cell-list builder
+        # (spec 5.2 union semantics; replaces the host brute oracle)
+        from gpu import nblist
+        d_nlist, d_ncnt = nblist.build_union_list(
+            x3, ctx.box, ctx.rc + ctx.skin)
+    else:
+        nlist, ncnt = ctx.lists(xh, pairs)
+        d_nlist = cp.asarray(nlist)
+        d_ncnt = cp.asarray(ncnt)
+    d = ctx.dev_consts()
     flags = 0
     for step in range(step0, step0 + k_steps):
         # PME: spread -> dequant -> rfft -> c(m) -> irfft -> phi

@@ -10,29 +10,34 @@ kept as the legacy small-pool reference.  Both arms time ONE full
 K-step window including the graph arm's per-window capture (production
 semantics: capture per window, replay K).
 
-RESULT (2026-12-30, A100 80GB, pod-20293, exclusive window): serial and
-persistent-graph windows are performance-EQUAL at production scale
-(|delta| <= 1.5%, within run-to-run clock drift; observed -2.3% @K=6,
--1.3%..+0.1% @K=12 -- the ~10 ms/window graph-arm overhead is the list
-double-delivery H2D temp + strided D2D plus the state D2D copies, against
-~100 ms/window list/mirror delivery both arms pay).  The serial python
-dispatch (~1.8 ms/step) is fully hidden behind the ~68 ms kernels; the
-only recoverable launch cost is the inter-kernel gap, ~54 us/step =
-0.08%.  The EARLIER per-window re-capture design measured -9.3%
-(capture ~1.1 steps/window) -- the persistent-graph rework fixed that.
-Q-003 closed at production scale: the two-segment graph is correctness
-(K-bitwise gate, M13/M14 rollback, K-independent replay)
-infrastructure, not a production perf play at this scale; the
-registered cufft-exec and spread-in-graph items are deprioritized
-(0.08% available).
+RESULT (2026-12-30 v2, A100 80GB, pod-20293, exclusive window; v2 = the
+honest both-direction union list via gpu/nblist.py -- the v1 numbers
+(~68 ms/step) were measured with a j>a-only HALF list (half the
+direct-kernel pair work) and are superseded):
+  - list: mean ncnt 728 / max 884 (union over 48 near-identical
+    replicas, slab-concentrated synthetic -- local liquid density);
+    builder 97 ms/window (2-pass device union cell-list, out-of-place).
+  - step ~111 ms (K=12, both arms); window-fixed cost ~190 ms =
+    builder 97 + C1 host mirrors / state copies / syncs.
+  - serial vs persistent graph: |delta| ~0.5-0.9% (the graph arm's
+    ~9 ms/window fixed extra = copy-in/out + C1 mirror on the fixed
+    buffers) -- a wash within clock drift.  The serial python dispatch
+    is fully hidden behind the ~111 ms kernels; the only recoverable
+    launch cost is the inter-kernel gap, ~54 us/step = 0.05%.
+  - The EARLIER per-window re-capture design measured -9.3% (capture
+    ~1.1 steps/window) -- the persistent-graph rework fixed that.
+  - Q-003 closed at production scale: the two-segment graph is
+    correctness (K-bitwise gate, M13/M14 rollback, K-independent
+    replay) infrastructure, not a production perf play at this scale;
+    the registered cufft-exec and spread-in-graph items are
+    deprioritized accordingly (0.05% available).
 
-The pair list is built ONCE from the lattice (E0l cell-list builder)
-and ctx.lists is monkeypatched to return it: the quadratic host builder
-is test-scale only (the production device list builder is a registered
-separate item -- this timing compares step-chain execution, not list
-construction).  No molecule exclusions (timing-only; both arms share
-the identical list).  Fresh (x, v) device copies per iteration in BOTH
-arms (identical D2D cost, values deterministic).
+The neighbor list is built per window on DEVICE by gpu/nblist.py
+(production path, pairs=None: the union cell-list builder writes
+straight into the graph's fixed workspace buffer -- no host
+roundtrip, no H2D).  Same-molecule pairs are excluded (a//3, matching
+the test oracle convention).  Fresh (x, v) device copies per iteration
+in BOTH arms (identical D2D cost, values deterministic).
 """
 import subprocess
 import sys
@@ -108,54 +113,6 @@ def main():
     pos = xh
     # no wrap: all coordinates in [0.17, L-0.04] by construction
 
-    # E0l cell-list pair builder (host numpy, block-vectorized)
-    LR = RC + SKIN
-    cell = np.floor(pos / LR).astype(int)
-    ncl = int(np.ceil(L / LR))
-    cid_ = (cell[:, 0] * ncl + cell[:, 1]) * ncl + cell[:, 2]
-    order = np.argsort(cid_)
-    scid = cid_[order]
-    cs = np.searchsorted(scid, np.arange(ncl ** 3))
-    ce = np.searchsorted(scid, np.arange(ncl ** 3) + 1)
-    lists = np.zeros((N, 2048), dtype=np.int32)
-    ncnt = np.zeros(N, dtype=np.int32)
-    maxnb = 0
-    t0 = time.perf_counter()
-    for a0 in range(0, N, 2000):
-        a1 = min(N, a0 + 2000)
-        cand, masks = [], []
-        cx, cy, cz = cell[a0:a1, 0], cell[a0:a1, 1], cell[a0:a1, 2]
-        for dx_ in (-1, 0, 1):
-            for dy_ in (-1, 0, 1):
-                for dz_ in (-1, 0, 1):
-                    c2 = (((cx + dx_) % ncl) * ncl + (cy + dy_) % ncl) \
-                        * ncl + (cz + dz_) % ncl
-                    s, e = cs[c2], ce[c2]
-                    cnt = e - s
-                    mc = int(cnt.max()) if len(cnt) else 0
-                    if mc == 0:
-                        continue
-                    ar = np.arange(mc)
-                    offs = s[:, None] + ar[None, :]
-                    mk = ar[None, :] < cnt[:, None]
-                    cand.append(order[np.where(mk, offs, 0)])
-                    masks.append(mk)
-        C = np.concatenate(cand, 1)
-        M = np.concatenate(masks, 1)
-        d = pos[C] - pos[a0:a1, None, :]
-        d -= np.round(d / L) * L
-        r2 = (d * d).sum(-1)
-        keep = M & (r2 <= LR * LR) & (C > a0 + np.arange(a1 - a0)[:, None])
-        for a in range(a1 - a0):
-            js = C[a][keep[a]]
-            lists[a0 + a, :len(js)] = js
-            ncnt[a0 + a] = len(js)
-            maxnb = max(maxnb, len(js))
-    lists = np.ascontiguousarray(lists[:, :maxnb])
-    print(f"system: N={N} R={R} NG={NG} L={L} list build "
-          f"{time.perf_counter() - t0:.1f}s, maxnb={maxnb}, "
-          f"mean ncnt={ncnt.mean():.0f}", flush=True)
-
     nw = N // 3
     q = np.tile(np.array([-0.734, 0.367, 0.367]), nw)
     sig = np.tile(np.array([0.3186, 0.0087, 0.0087]), nw)
@@ -166,15 +123,22 @@ def main():
                   ng=NG, tc=12, alpha=ALPHA, rc=RC, skin=SKIN, dt=DT,
                   gamma=1.0, kT=KB_KJ * 300.0, seed=77,
                   r_oh=0.09572, r_hh=0.15139)
-    # production-list monkeypatch (the quadratic host builder is
-    # test-scale only; see module docstring)
-    ctx.lists = lambda xh, pairs: (lists, ncnt)
-
     x0 = np.repeat(pos[:, None, :], R, axis=1) \
         + np.repeat(rng.normal(0, 0.008, (nw, R, 3)), 3, axis=0)
     v0 = rng.normal(0, 0.05, (N * R * 3))
     x_init = cp.asarray(x0.reshape(-1))
     v_init = cp.asarray(v0)
+
+    # builder-only timing (window-fixed cost attribution) + list stats
+    from gpu import nblist
+    xd = x_init.reshape(N, R, 3)
+    nl, nc = nblist.build_union_list(xd, ctx.box, RC + SKIN)
+    import cupy as _cp
+    nch = _cp.asnumpy(nc)
+    print(f"list: mean ncnt {nch.mean():.0f}, max {nch.max()}", flush=True)
+    t_b = bench(lambda: nblist.build_union_list(xd, ctx.box, RC + SKIN))
+    print(f"builder: {t_b * 1e3:.1f} ms/window (2-pass device union "
+          f"cell-list, out-of-place)", flush=True)
 
     gw = GraphWindow(ctx)   # workspace reused across windows
 
@@ -188,12 +152,12 @@ def main():
     for K in (6, 12):
         def arm_serial():
             x, v = fresh()
-            md_window(ctx, x, v, [], 0, K)
+            md_window(ctx, x, v, None, 0, K)
         t_ser = bench(arm_serial)
 
         def arm_graph():
             x, v = fresh()
-            gw.run(x, v, [], 0, K)
+            gw.run(x, v, None, 0, K)
         t_gr = bench(arm_graph)
 
         ps_ser, ps_gr = t_ser / K * 1e3, t_gr / K * 1e3

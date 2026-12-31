@@ -7,9 +7,11 @@ of extra work: at production scale (N=60k/R=48, ~68 ms/step, of which
 launch+python is only ~2%), per-window capture made the window a NET
 -9%; the capture must amortize.  Pointer stability for the captured
 graphs comes from fixed workspace buffers (x, v, nlist, ncnt); per
-window the caller state is D2D-copied in/out and the rebuilt neighbor
-list is H2D-copied into the fixed nlist buffer (grow-on-demand; a cap
-growth is the only recapture trigger).  The graph body is
+window the caller state is D2D-copied in/out and the neighbor list is
+either H2D-copied into the fixed nlist buffer (explicit host pair
+path) or built device-side straight into it (pairs=None production
+path, gpu/nblist.py); a capacity growth is the only recapture
+trigger.  The graph body is
 K-INDEPENDENT (body = one step; K = replay count), so one graph pair
 serves every K: the adaptive-K rollback policy needs no recapture,
 superseding the spec's three-graph {25, 12, 6} pre-capture.
@@ -243,19 +245,33 @@ class GraphWindow:
         ws = self._workspace(n, R)
         d = ctx.dev_consts()
 
-        # host mirror for the list build + C1 reference (caller state)
+        # host mirror for the C1 reference (caller state)
         xh = cp.asnumpy(x).reshape(n, R, 3)
         x_win0 = xh.copy()
-        nlist, ncnt = ctx.lists(xh, pairs)
-        maxnb = nlist.shape[1]
-        if maxnb > ws["nlist_cap"]:
-            # capacity growth: pointers + strides change -> recapture
-            ws["wnlist"] = cp.empty((n, maxnb), dtype=cp.int32)
-            ws["nlist_cap"] = maxnb
-            self._graphs.pop((n, R), None)
-        wl = ws["wnlist"][:, :maxnb]
-        cp.copyto(wl, cp.asarray(nlist))
-        cp.copyto(ws["wncnt"], cp.asarray(ncnt))
+        if pairs is None:
+            # production path: device union builder writes straight
+            # into the fixed workspace buffers (no host roundtrip, no
+            # H2D); a capacity growth swaps the nlist buffer, which is
+            # the recapture trigger below
+            from gpu import nblist
+            nlist, ncnt = nblist.build_union_list(
+                x.reshape(n, R, 3), ctx.box, ctx.rc + ctx.skin,
+                out_nlist=ws["wnlist"], out_ncnt=ws["wncnt"])
+            if nlist is not ws["wnlist"]:
+                ws["wnlist"] = nlist
+                ws["nlist_cap"] = int(nlist.shape[1])
+                self._graphs.pop((n, R), None)
+        else:
+            nlist, ncnt = ctx.lists(xh, pairs)
+            maxnb = nlist.shape[1]
+            if maxnb > ws["nlist_cap"]:
+                # capacity growth: pointers + strides change -> recapture
+                ws["wnlist"] = cp.empty((n, maxnb), dtype=cp.int32)
+                ws["nlist_cap"] = maxnb
+                self._graphs.pop((n, R), None)
+            wl = ws["wnlist"][:, :maxnb]
+            cp.copyto(wl, cp.asarray(nlist))
+            cp.copyto(ws["wncnt"], cp.asarray(ncnt))
 
         # fixed state buffers: the captured graphs operate on these
         wx, wv = ws["wx"], ws["wv"]
